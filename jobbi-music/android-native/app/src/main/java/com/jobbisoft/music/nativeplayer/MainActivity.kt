@@ -1109,10 +1109,10 @@ private fun AlbumShelf(title:String,albums:List<Album>,open:(String)->Unit) {
 }
 
 @Composable
-internal fun Cover(art:String?,size: androidx.compose.ui.unit.Dp,modifier:Modifier=Modifier) {
+internal fun Cover(art:String?,size: androidx.compose.ui.unit.Dp,modifier:Modifier=Modifier,corner:androidx.compose.ui.unit.Dp=12.dp) {
     val context=LocalContext.current
     val loader=remember { ImageLoader.Builder(context.applicationContext).okHttpClient(JobbiApi.client).build() }
-    Box(modifier.size(size).clip(RoundedCornerShape(12.dp))
+    Box(modifier.size(size).clip(RoundedCornerShape(corner))
         .background(JobbiSky.copy(alpha=.15f)),contentAlignment=Alignment.Center) {
         Icon(Icons.Rounded.MusicNote,null,Modifier.size(size*.38f),
             tint=JobbiSky)

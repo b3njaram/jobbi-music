@@ -83,7 +83,8 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
     var issue by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     var groupBlend by remember{mutableStateOf(false)}
-    LaunchedEffect(vm.account,query,refreshSignal){
+    var directoryRevision by remember{mutableIntStateOf(0)}
+    LaunchedEffect(vm.account,query,refreshSignal,directoryRevision){
         if(vm.parityScreenshotFixture)return@LaunchedEffect
         kotlinx.coroutines.delay(250)
         try{
@@ -193,7 +194,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                 }
                 item {
                     SocialCard("Discover listeners"){
-                        if(vm.isAdmin)TextButton(onClick={mutate{JobbiApi.post("/api/social/directory/refresh",JSONObject());val page=JobbiApi.getObject("/api/social/people?q="+Uri.encode(query));people=page.optJSONArray("users").objects()}}){Text("Refresh Navidrome directory")}
+                        if(vm.isAdmin)TextButton(onClick={mutate{JobbiApi.post("/api/social/directory/refresh",JSONObject());directoryRevision++}}){Text("Refresh Navidrome directory")}
                         Row(verticalAlignment=Alignment.CenterVertically){
                             OutlinedTextField(query,{query=it},label={Text("Username or display name")},
                                 singleLine=true,modifier=Modifier.weight(1f))

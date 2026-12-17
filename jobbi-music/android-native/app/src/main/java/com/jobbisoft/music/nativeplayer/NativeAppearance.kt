@@ -100,7 +100,7 @@ private fun ColorSetting(label:String,current:String,onChange:(String)->Unit){
 internal fun ArtistArtwork(art:String?,size:Dp){
     Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha=.18f)),contentAlignment=Alignment.Center){
         if(art.isNullOrBlank())Icon(Icons.Rounded.Mic,null,Modifier.size(size*.45f),tint=MaterialTheme.colorScheme.primary)
-        else Cover(art,size)
+        else Cover(art,size,corner=0.dp)
     }
 }
 
@@ -118,7 +118,7 @@ internal fun PlaylistMosaic(songs:List<Song>,size:Dp){
         if(arts.size<=1)Cover(arts.firstOrNull()?.cover,size)
         else Column {
             repeat(2){row->Row{
-                repeat(2){col->Cover(arts.getOrNull(row*2+col)?.cover,size/2)}
+                repeat(2){col->Cover(arts.getOrNull(row*2+col)?.cover,size/2,corner=0.dp)}
             }}
         }
     }

@@ -31,7 +31,7 @@ internal object SystemMediaControls {
             ?: C.TIME_UNSET
     }
 
-    val favoriteCommand=SessionCommand("jobbi.favorite.toggle",Bundle.EMPTY)
+    val favoriteCommand by lazy { SessionCommand("jobbi.favorite.toggle",Bundle.EMPTY) }
     fun transportButtons(favorite:Boolean?=null): List<CommandButton> = listOf(
         CommandButton.Builder(CommandButton.ICON_PREVIOUS)
             .setDisplayName("Previous")

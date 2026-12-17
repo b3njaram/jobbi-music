@@ -22,12 +22,12 @@ internal class CarMediaSessionCallback(
 ) : MediaLibraryService.MediaLibrarySession.Callback {
     override fun onConnect(session:MediaSession,controller:MediaSession.ControllerInfo):MediaSession.ConnectionResult {
         val commands=MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-        if(controller.isTrusted || controller.packageName==BuildConfig.APPLICATION_ID)
+        if(controller.isTrusted)
             commands.add(SystemMediaControls.favoriteCommand)
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands.build()).build()
     }
     override fun onCustomCommand(session:MediaSession,controller:MediaSession.ControllerInfo,customCommand:SessionCommand,args:Bundle):ListenableFuture<SessionResult> {
-        if(customCommand.customAction!=SystemMediaControls.favoriteCommand.customAction||(!controller.isTrusted && controller.packageName!=BuildConfig.APPLICATION_ID))
+        if(customCommand.customAction!=SystemMediaControls.favoriteCommand.customAction||!controller.isTrusted)
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
         val id=session.player.currentMediaItem?.mediaId ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
         val result=SettableFuture.create<SessionResult>()
