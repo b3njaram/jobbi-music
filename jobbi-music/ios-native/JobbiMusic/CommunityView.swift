@@ -65,7 +65,7 @@ struct CommunityView: View {
                                     Text("@\(playlist.owner ?? "unknown") · \(playlist.song_count ?? 0) songs")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
-                            } icon: { Image(systemName: "music.note.list") }
+                            } icon: { SocialPlaylistThumbnail(id: playlist.id, size: 44) }
                         }
                     }
                 }
@@ -125,7 +125,7 @@ struct CommunityView: View {
                     ForEach(overview?.playlists ?? []) { playlist in
                         NavigationLink {
                             SocialPlaylistView(id: playlist.id)
-                        } label: { Text(playlist.title) }
+                        } label: { HStack { SocialPlaylistThumbnail(id: playlist.id, size: 44); Text(playlist.title) } }
                     }
                 }
             } else if let username = api.user?.username {

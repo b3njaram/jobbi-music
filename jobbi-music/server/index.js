@@ -21,7 +21,7 @@ import {searchInvidious,configuredInvidious,videoIdValid} from './invidious.js';
 import {createInvidiousImportRouter} from './invidious-import.js';
 import {countIndexedSongs,countAccountRows} from './admin-stats.js';
 import {socialQuery} from './social-db.js';
-import {resolveTrackDownloader} from './track-provenance.js';
+import {resolveTrackDownloader,ownArtistContributions} from './track-provenance.js';
 import {collectRemovalImpact,makeRemovalTicket,verifyRemovalTicket,impactForClient} from './removal-impact.js';
 import {preparePlaylistRemoval,verifyPlaylistRemoval} from './playlist-removal.js';
 import {makeRecommendations,fetchListeningHistory,getCityWeather,recordListen,localHour} from './recommendations.js';
@@ -322,7 +322,11 @@ app.get('/api/artists/:id',mustAuth,route(async(req,res)=>{
     }));
     groups.push(...batch);
   }
-  res.json({...artist,song:groups.flat(),nextOffset:offset+albums.length<all.length?offset+albums.length:null});
+  const tracks=groups.flat();
+  // Attribution failure never hides the artist's music or invents an owner.
+  let own=new Set();
+  try{own=await Promise.race([ownArtistContributions({songs:tracks,user:req.user,query:socialQuery,downloader:DOWNLOADER,workerUrl:INVIDIOUS_WORKER_URL,workerSecret:INVIDIOUS_WORKER_SECRET}),new Promise(resolve=>{const timer=setTimeout(()=>resolve(new Set()),2500);timer.unref()})])}catch{}
+  res.json({...artist,song:tracks.map(t=>({...t,...(own.has(t.id)?{downloadedByYou:true}:{})})),nextOffset:offset+albums.length<all.length?offset+albums.length:null});
 }));
 app.get('/api/playlists/:id',mustAuth,route(async(req,res)=>{const d=await subsonic(req.user,'getPlaylist',{id:req.params.id});res.json(d.playlist||null);}));
 app.get('/api/starred',mustAuth,route(async(req,res)=>{const d=await subsonic(req.user,'getStarred2');res.json(d.starred2||{});}));

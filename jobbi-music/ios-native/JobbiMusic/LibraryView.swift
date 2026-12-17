@@ -156,8 +156,7 @@ struct LibraryView: View {
                         SocialPlaylistView(id: playlist.id)
                     } label: {
                         HStack(spacing: 13) {
-                            MusicListArtwork(symbol: "person.2.fill",
-                                             tint: MusicAppearance.teal, size: 56)
+                            SocialPlaylistThumbnail(id: playlist.id, size: 56)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(playlist.title)
                                     .font(.body.weight(.medium))

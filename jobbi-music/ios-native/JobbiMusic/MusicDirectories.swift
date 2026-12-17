@@ -198,6 +198,7 @@ struct MusicArtistDetailView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 SongRow(song: song, queue: detail.song ?? [], index: index)
                                 if playlistSongs.contains(song.id) { Label("In your playlists", systemImage: "music.note.list").font(.caption2).foregroundStyle(.secondary) }
+                                if song.downloadedByYou == true { Label("Added to NAS by you", systemImage: "externaldrive.badge.plus").font(.caption2).foregroundStyle(.secondary) }
                             }
                         }
                     }

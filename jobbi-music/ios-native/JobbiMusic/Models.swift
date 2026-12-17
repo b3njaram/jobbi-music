@@ -12,6 +12,7 @@ struct Song: Codable, Identifiable, Hashable {
     var size: Int64?
     var playCount: Int?
     var artistId: String? = nil
+    var downloadedByYou: Bool? = nil
 
     var displayAlbum: String { album ?? "Unknown album" }
     var durationSeconds: Double { duration ?? 0 }

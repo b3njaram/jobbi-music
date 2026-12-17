@@ -47,3 +47,18 @@ struct PlaylistThumbnail: View {
             }
     }
 }
+
+struct SocialPlaylistThumbnail: View {
+    @EnvironmentObject private var api: JobbiAPI
+    let id: String
+    let size: CGFloat
+    @State private var artworks: [String?] = []
+    var body: some View {
+        PlaylistMosaic(artworks: artworks, size: size)
+            .task(id: id) {
+                if let detail: SocialPlaylistDetail = try? await api.get("/api/social/playlists/" + JobbiAPI.encode(id)) {
+                    artworks = Array((detail.tracks ?? []).prefix(4)).map { $0.song.coverArt }
+                }
+            }
+    }
+}
