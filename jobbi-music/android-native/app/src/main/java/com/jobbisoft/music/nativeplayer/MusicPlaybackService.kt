@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import org.json.JSONObject
 import java.util.TimeZone
 import androidx.media3.common.AudioAttributes
@@ -46,6 +47,17 @@ class MusicPlaybackService : MediaLibraryService() {
     private val systemArtwork = SystemAlbumArtwork()
     private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artworkJob: Job? = null
+    private var favoriteJob: Job? = null
+    private fun publishFavorite(id:String?){
+        favoriteJob?.cancel()
+        session?.setMediaButtonPreferences(SystemMediaControls.transportButtons())
+        if(id.isNullOrBlank()||JobbiApi.csrf.isBlank())return
+        val account=JobbiApi.username
+        favoriteJob=artworkScope.launch{
+            val favorite=runCatching{JobbiApi.favorites().any{it.id==id}}.getOrNull()?:return@launch
+            if(JobbiApi.username==account&&activeSongId==id)session?.setMediaButtonPreferences(SystemMediaControls.transportButtons(favorite))
+        }
+    }
     private lateinit var carLibrary: AndroidAutoLibrary
     private var playback: ExoPlayer? = null
     // Account-aware listening history must live with the playback service,
@@ -113,6 +125,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 recordIfQualified()
                 activeSongId=mediaItem?.mediaId?.takeIf{it.isNotBlank()}
                 publishCurrentArtwork(mediaItem)
+                publishFavorite(activeSongId)
                 // A Subsonic stream may not expose duration via HTTP. Use
                 // the catalog's actual track length until ExoPlayer reports it.
                 activeDurationMs=mediaItem?.mediaMetadata?.durationMs ?: 0L
@@ -231,6 +244,7 @@ class MusicPlaybackService : MediaLibraryService() {
             .setSessionActivity(launch)
             .setMediaButtonPreferences(SystemMediaControls.transportButtons())
             .build()
+        artworkScope.launch { FavoriteChanges.updates.collect{(id,hearted)->if(id==activeSongId){favoriteJob?.cancel();session?.setMediaButtonPreferences(SystemMediaControls.transportButtons(hearted))}} }
         restoreCarLibraryAccount()
     }
 
@@ -239,6 +253,7 @@ class MusicPlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         progressHandler.removeCallbacks(listenTick)
         artworkJob?.cancel()
+        favoriteJob?.cancel()
         artworkScope.cancel()
         scrobbleScope.cancel()
         session?.run { player.release(); release() }

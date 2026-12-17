@@ -7,6 +7,9 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import android.os.Bundle
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * The Subsonic catalog knows the song length even if an MP3 stream arrives
@@ -28,7 +31,8 @@ internal object SystemMediaControls {
             ?: C.TIME_UNSET
     }
 
-    fun transportButtons(): List<CommandButton> = listOf(
+    val favoriteCommand=SessionCommand("jobbi.favorite.toggle",Bundle.EMPTY)
+    fun transportButtons(favorite:Boolean?=null): List<CommandButton> = listOf(
         CommandButton.Builder(CommandButton.ICON_PREVIOUS)
             .setDisplayName("Previous")
             .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
@@ -37,7 +41,14 @@ internal object SystemMediaControls {
             .setDisplayName("Next")
             .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
             .build()
-    )
+    ) + (favorite?.let{hearted->listOf(CommandButton.Builder(if(hearted)CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+        .setDisplayName(if(hearted)"Remove favorite" else "Add favorite")
+        .setSessionCommand(favoriteCommand)
+        .build())} ?: emptyList())
+}
+
+internal object FavoriteChanges {
+    val updates=MutableSharedFlow<Pair<String,Boolean>>(extraBufferCapacity=8)
 }
 
 /**

@@ -60,8 +60,10 @@ struct MusicCustomizationView: View {
     private var tabs: [MusicTab] { MusicTab.parse(storedTabs) }
     private func save(_ list: [MusicTab]) { storedTabs = list.map(\.rawValue).joined(separator: ",") }
     var body: some View {
-        Form {
+        List {
+            Group {
             Section("Appearance") {
+                Group {
                 Picker("Appearance", selection: $mode) {
                     Text("System").tag("system")
                     Text("Light").tag("light")
@@ -69,30 +71,38 @@ struct MusicCustomizationView: View {
                 }
                 ColorPicker("Accent", selection: Binding(get: { MusicTheme.color(accent) }, set: { accent = MusicTheme.hex($0) }), supportsOpacity: false)
                 ColorPicker("Glass background", selection: Binding(get: { MusicTheme.color(background) }, set: { background = MusicTheme.hex($0) }), supportsOpacity: false)
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             Section("Bottom bar · in order") {
+                Group {
                 ForEach(tabs) { tab in
                     HStack {
                         Label(tab.title, systemImage: tab.symbol)
                         Spacer()
-                        Button { var list = tabs; if let i = list.firstIndex(of: tab), i > 0 { list.swapAt(i, i - 1); save(list) } } label: { Image(systemName: "chevron.up") }
-                            .disabled(tabs.first == tab).accessibilityLabel("Move \(tab.title) earlier")
-                        Button { var list = tabs; if let i = list.firstIndex(of: tab), i + 1 < list.count { list.swapAt(i, i + 1); save(list) } } label: { Image(systemName: "chevron.down") }
-                            .disabled(tabs.last == tab).accessibilityLabel("Move \(tab.title) later")
                         Button(role: .destructive) { save(tabs.filter { $0 != tab }) } label: { Image(systemName: "minus.circle") }
                             .disabled(tabs.count <= 1).accessibilityLabel("Remove \(tab.title)")
                     }.buttonStyle(.borderless)
+                }.onMove { source, destination in
+                    var list = tabs
+                    list.move(fromOffsets: source, toOffset: destination)
+                    save(list)
                 }
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             Section("Available tabs") {
+                Group {
                 ForEach(MusicTab.allCases.filter { !tabs.contains($0) }) { tab in
                     Button { save(tabs + [tab]) } label: { Label(tab.title, systemImage: tab.symbol) }
                         .disabled(tabs.count >= 5)
                 }
                 Text("Choose one to five tabs. Account settings remain accessible from every tab.").font(.footnote).foregroundStyle(.secondary)
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             Button("Reset appearance and tabs") { accent = "6154EB"; background = "268F8A"; mode = "system"; storedTabs = MusicTab.defaults }
+            }.listRowBackground(Color.clear)
         }
+        .listStyle(.insetGrouped)
+        .environment(\.editMode, .constant(.active))
         .scrollContentBackground(.hidden)
         .background { MusicGlassBackground() }
         .navigationTitle("Appearance & Tabs")

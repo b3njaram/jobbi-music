@@ -11,7 +11,9 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Group {
             Section("Account") {
+                Group {
                 LabeledContent("Signed in as", value: api.user?.username ?? "")
                 LabeledContent("Server", value: api.server)
                     .lineLimit(2)
@@ -25,9 +27,11 @@ struct SettingsView: View {
                         Label("View or edit profile picture", systemImage: "person.crop.circle")
                     }
                 }
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             if api.user?.admin == true {
                 Section("Server administration") {
+                    Group {
                     NavigationLink {
                         AdminDashboardView()
                     } label: {
@@ -36,9 +40,11 @@ struct SettingsView: View {
                     }
                     Text("NAS storage, user management, library rescans and import configuration.")
                         .font(.footnote).foregroundStyle(.secondary)
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
             }
             Section {
+                Group {
                 Picker("Streaming quality", selection: $quality) {
                     Text("Original / Lossless").tag("original")
                     Text("High quality · 320 kbps").tag("balanced")
@@ -46,15 +52,19 @@ struct SettingsView: View {
                 }
                 Text("Changing quality applies to the next streamed track.")
                     .font(.caption).foregroundStyle(.secondary)
+                }.listRowBackground(Color.clear)
             } header: {
                 Text("Playback")
             }
             Section("Personalization") {
+                Group {
                 NavigationLink { MusicCustomizationView() } label: {
                     Label("Appearance & Tabs", systemImage: "paintpalette")
                 }
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             Section("Your iPhone") {
+                Group {
                 LabeledContent("Downloaded tracks", value: "\(offline.songs.count)")
                 if !offline.batchLabel.isEmpty {
                     LabeledContent("Latest download", value: offline.batchLabel)
@@ -73,8 +83,10 @@ struct SettingsView: View {
                 }
                 Text("Offline copies are stored privately for this signed-in account. Downloading a playlist does not change your NAS music library.")
                     .font(.caption).foregroundStyle(.secondary)
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             Section("Personal recommendations") {
+                Group {
                 TextField("Weather city (optional)", text: $weatherCity)
                     .textInputAutocapitalization(.words)
                     .onSubmit { Task { await library.refreshRecommendations(api: api) } }
@@ -86,16 +98,22 @@ struct SettingsView: View {
                 }
                 Text("We don't request GPS access. City names are sent only when you enable the weather mix.")
                     .font(.caption).foregroundStyle(.secondary)
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             Section {
+                Group {
                 Button("Sign out", role: .destructive) { signingOut = true }
+                }.listRowBackground(Color.clear)
             } footer: {
                 Text("Your Navidrome password is held in the device-only iOS Keychain only when you enable remembered sign-in. Signing out clears it.")
             }
             Section {
+                Group {
                 LabeledContent("App", value: "Jobbi Music · Native iOS")
                 LabeledContent("Design", value: "SwiftUI · Liquid Glass")
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
         }
         .scrollContentBackground(.hidden)
         .background { MusicGlassBackground() }

@@ -30,6 +30,7 @@ struct PlayerPlaylistEditor: View {
     var body: some View {
         NavigationStack {
             List {
+                Group {
                 if loading { ProgressView("Checking your playlists…") }
                 if let error { Text(error).foregroundStyle(.red) }
                 if !loading && playlists.isEmpty { Text(action.removing ? "This song is not in an accessible playlist you own." : "No editable playlists available.") }
@@ -39,6 +40,7 @@ struct PlayerPlaylistEditor: View {
                         else { Task { await change(playlist) } }
                     }.disabled(changing)
                 }
+                }.listRowBackground(Color.clear)
             }
             .navigationTitle(action.removing ? "Remove from Playlist" : "Add to Playlist")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -84,10 +86,11 @@ struct SongArtistPage: View {
     @EnvironmentObject private var api: JobbiAPI
     let song: Song
     @State private var id: String?
+    @State private var artwork: String?
     @State private var error: String?
     var body: some View {
         Group {
-            if let id { MusicArtistDetailView(id: id) }
+            if let id { MusicArtistDetailView(id: id, initialArtwork: artwork) }
             else if let error { ContentUnavailableView("Artist unavailable", systemImage: "music.mic", description: Text(error)) }
             else { ProgressView("Finding artist…") }
         }.task {
@@ -97,6 +100,7 @@ struct SongArtistPage: View {
                 let found: SearchResponse = try await api.get("/api/search?q=" + JobbiAPI.encode(song.artist))
                 let matches = (found.artist ?? []).filter { $0.name.localizedCaseInsensitiveCompare(song.artist) == .orderedSame }
                 guard matches.count == 1 else { throw JobbiError.server("No unambiguous artist found. Search for the artist by name.") }
+                artwork = matches[0].coverArt
                 id = matches[0].id
             } catch { self.error = error.localizedDescription }
         }

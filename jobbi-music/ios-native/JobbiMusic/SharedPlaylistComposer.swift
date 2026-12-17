@@ -56,7 +56,9 @@ struct SharedPlaylistComposer: View {
     var body: some View {
         NavigationStack {
             Form {
+                Group {
                 Section {
+                    Group {
                     if case .create = mode {
                         TextField("Playlist name", text: $title)
                             .textInputAutocapitalization(.sentences)
@@ -70,9 +72,11 @@ struct SharedPlaylistComposer: View {
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
+                    }.listRowBackground(Color.clear)
                 } header: { Text("Playlist") }
 
                 Section {
+                    Group {
                     TextField("Jobbi Music username", text: $username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -88,16 +92,20 @@ struct SharedPlaylistComposer: View {
                         }
                     }
                     Toggle("Allow this person to add and remove tracks", isOn: $canEdit)
+                    }.listRowBackground(Color.clear)
                 } header: { Text("Collaborator") } footer: {
                     Text("The person must have a Jobbi Music account. Invitations require acceptance; private playlists remain hidden until accepted.")
                 }
 
                 if let failure {
                     Section {
+                        Group {
                         Label(failure, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.red)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
+                }.listRowBackground(Color.clear)
             }
             .navigationTitle(mode.heading)
             .navigationBarTitleDisplayMode(.inline)

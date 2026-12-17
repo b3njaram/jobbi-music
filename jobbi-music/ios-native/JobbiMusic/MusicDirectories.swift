@@ -8,6 +8,7 @@ struct MusicPlaylistDirectory: View {
 
     var body: some View {
         List {
+            Group {
             ForEach(library.playlists.filter {
                 query.isEmpty || $0.name.localizedStandardContains(query)
             }) { playlist in
@@ -35,6 +36,7 @@ struct MusicPlaylistDirectory: View {
                     }
                 }
             }
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -62,6 +64,7 @@ struct MusicAlbumDirectory: View {
 
     var body: some View {
         List {
+            Group {
             ForEach(library.albums.filter {
                 query.isEmpty || $0.name.localizedStandardContains(query) ||
                     ($0.artist?.localizedStandardContains(query) ?? false)
@@ -80,6 +83,7 @@ struct MusicAlbumDirectory: View {
                     .padding(.vertical, 2)
                 }
             }
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -102,6 +106,7 @@ struct MusicDirectoryArtistDetail: Decodable {
     let name: String
     let album: [MusicAlbum]?
     var song: [Song]?
+    var coverArt: String? = nil
     var nextOffset: Int? = nil
 }
 
@@ -113,6 +118,7 @@ struct MusicArtistDirectory: View {
 
     var body: some View {
         List {
+            Group {
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.secondary)
             }
@@ -120,7 +126,7 @@ struct MusicArtistDirectory: View {
                 query.isEmpty || $0.name.localizedStandardContains(query)
             }) { artist in
                 NavigationLink {
-                    MusicArtistDetailView(id: artist.id)
+                    MusicArtistDetailView(id: artist.id, initialArtwork: artist.coverArt)
                 } label: {
                     HStack(spacing: 12) {
                         CoverArt(art: artist.coverArt, size: 54, cornerRadius: 27)
@@ -129,6 +135,7 @@ struct MusicArtistDirectory: View {
                     .padding(.vertical, 3)
                 }
             }
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -154,6 +161,7 @@ struct MusicArtistDetailView: View {
     @EnvironmentObject private var library: MusicLibrary
     @EnvironmentObject private var offline: OfflineLibrary
     let id: String
+    var initialArtwork: String? = nil
     @State private var detail: MusicDirectoryArtistDetail?
     @State private var playlistSongs: Set<String> = []
     @State private var loadingMore = false
@@ -161,11 +169,16 @@ struct MusicArtistDetailView: View {
 
     var body: some View {
         List {
+            Group {
             if let detail {
                 Section {
+                    Group {
                     VStack(spacing: 16) {
-                        MusicListArtwork(symbol: "music.mic", size: 150)
-                            .clipShape(Circle())
+                        if let art = initialArtwork ?? detail.coverArt, !art.isEmpty {
+                            CoverArt(art: art, size: 150, cornerRadius: 75).clipShape(Circle())
+                        } else {
+                            MusicListArtwork(symbol: "music.mic", size: 150).clipShape(Circle())
+                        }
                         Text(detail.name).font(.largeTitle.bold())
                         MusicPlaybackActions(play: {
                             player.play(detail.song ?? [])
@@ -177,9 +190,11 @@ struct MusicArtistDetailView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 18)
                     .listRowBackground(Color.clear)
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
                 if !(detail.album ?? []).isEmpty {
                     Section("Albums") {
+                        Group {
                         ForEach(detail.album ?? []) { album in
                             NavigationLink {
                                 CollectionView(kind: .album, id: album.id)
@@ -190,10 +205,12 @@ struct MusicArtistDetailView: View {
                                 }
                             }
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 if !(detail.song ?? []).isEmpty {
                     Section("Songs") {
+                        Group {
                         ForEach(Array((detail.song ?? []).enumerated()), id: \.offset) { index, song in
                             VStack(alignment: .leading, spacing: 3) {
                                 SongRow(song: song, queue: detail.song ?? [], index: index)
@@ -201,7 +218,8 @@ struct MusicArtistDetailView: View {
                                 if song.downloadedByYou == true { Label("Added to NAS by you", systemImage: "externaldrive.badge.plus").font(.caption2).foregroundStyle(.secondary) }
                             }
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 if loadingMore { ProgressView("Loading more albums…") }
                 if let error { Text(error).font(.footnote).foregroundStyle(.red) }
@@ -212,6 +230,7 @@ struct MusicArtistDetailView: View {
             } else {
                 ProgressView("Loading artist…")
             }
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

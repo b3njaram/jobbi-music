@@ -51,11 +51,13 @@ data class Song(
     val duration: Long,
     val albumId: String? = null,
     val suffix: String = "",
-    val size: Long = 0L
+    val size: Long = 0L,
+    val artistId: String? = null,
+    val downloadedByYou: Boolean = false
 )
 data class Album(val id: String, val name: String, val artist: String, val cover: String?)
-data class MusicArtist(val id:String,val name:String)
-data class MusicPlaylist(val id: String, val name: String, val count: Int, val public: Boolean)
+data class MusicArtist(val id:String,val name:String,val cover:String?=null)
+data class MusicPlaylist(val id: String, val name: String, val count: Int, val public: Boolean, val owner:String="")
 data class Listing(
     val title: String,
     val songs: List<Song> = emptyList(),
@@ -65,7 +67,7 @@ data class Listing(
     val id: String = "",
     val owner: String = ""
 )
-data class SearchResult(val songs: List<Song>, val albums: List<Album>)
+data class SearchResult(val songs: List<Song>, val albums: List<Album>, val artists:List<MusicArtist> = emptyList())
 data class HomeResult(val recent: List<Album>, val featured: List<Album>, val songs: List<Song>, val playlists: List<MusicPlaylist>, val played: List<Album> = emptyList())
 data class RecommendationsResult(
     val recentTracks: List<Song> = emptyList(),
@@ -95,7 +97,9 @@ fun JSONObject.song(): Song = Song(
     duration = optLong("duration", 0L),
     albumId = optStr("albumId").ifEmpty { null },
     suffix = optStr("suffix"),
-    size = optLong("size",0L)
+    size = optLong("size",0L),
+    artistId = optStr("artistId").ifBlank { null },
+    downloadedByYou = optBoolean("downloadedByYou")
 )
 fun JSONObject.album(): Album = Album(
     optStr("id"), optStr("name", optStr("title", "Untitled")),
@@ -103,7 +107,7 @@ fun JSONObject.album(): Album = Album(
 )
 fun JSONObject.playlist(): MusicPlaylist = MusicPlaylist(
     optStr("id"), optStr("name", "Untitled playlist"),
-    optInt("songCount", optInt("song_count", 0)), optBoolean("public", false)
+    optInt("songCount", optInt("song_count", 0)), optBoolean("public", false), optStr("owner")
 )
 fun JSONArray?.songs(): List<Song> = this?.let { a ->
     (0 until a.length()).mapNotNull { a.optJSONObject(it)?.song()?.takeIf { song -> song.id.isNotBlank() } }
@@ -116,7 +120,7 @@ fun JSONArray?.artists():List<MusicArtist> = this?.let { a ->
         a.optJSONObject(i)?.let { artist ->
             val id=artist.optStr("id")
             id.takeIf(String::isNotBlank)?.let {
-                MusicArtist(id,artist.optStr("name","Unknown artist"))
+                MusicArtist(id,artist.optStr("name","Unknown artist"),artist.optStr("coverArt").ifBlank { null })
             }
         }
     }
@@ -321,7 +325,7 @@ object JobbiApi {
     }
     suspend fun search(term: String): SearchResult {
         val data = getObject("/api/search?q=" + Uri.encode(term.take(120)))
-        return SearchResult(data.optJSONArray("song").songs(), data.optJSONArray("album").albums())
+        return SearchResult(data.optJSONArray("song").songs(), data.optJSONArray("album").albums(), data.optJSONArray("artist").artists())
     }
     suspend fun collectionJobs():List<RemoteCollectionImport>{
         val jobs=getObject("/api/collection-jobs").optJSONArray("jobs")?:JSONArray()
@@ -338,8 +342,8 @@ object JobbiApi {
         getObject("/api/library/albums?offset=0&size=100").optJSONArray("albums").albums()
     suspend fun artists():List<MusicArtist> =
         getObject("/api/library/artists").optJSONArray("artists").artists()
-    suspend fun artistDetails(id:String):JSONObject =
-        getObject("/api/artists/"+Uri.encode(id))
+    suspend fun artistDetails(id:String,offset:Int=0):JSONObject =
+        getObject("/api/artists/"+Uri.encode(id)+"?offset="+offset)
     suspend fun playlists(): List<MusicPlaylist> = getArray("/api/playlists").playlists()
     suspend fun favorites(): List<Song> = getObject("/api/starred").optJSONArray("song").songs()
 

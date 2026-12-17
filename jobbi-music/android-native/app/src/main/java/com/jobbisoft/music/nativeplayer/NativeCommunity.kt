@@ -16,6 +16,8 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +57,7 @@ private fun SocialAvatar(user:JSONObject,modifier:Modifier=Modifier,revision:Int
 
 @Composable
 private fun SocialCard(title:String,subtitle:String?=null,content:@Composable ColumnScope.()->Unit){
-    ElevatedCard(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp)){
+    Card(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainer)){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
             Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
             if(subtitle!=null)Text(subtitle,style=MaterialTheme.typography.bodySmall,
@@ -80,6 +82,20 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
     var inviteName by remember{mutableStateOf("")}
     var issue by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
+    var groupBlend by remember{mutableStateOf(false)}
+    LaunchedEffect(vm.account,query,refreshSignal){
+        if(vm.parityScreenshotFixture)return@LaunchedEffect
+        kotlinx.coroutines.delay(250)
+        try{
+            val all=mutableListOf<JSONObject>(); var offset=0; val seen=mutableSetOf<Int>()
+            while(seen.add(offset)){
+                val page=JobbiApi.getObject("/api/social/people?q="+Uri.encode(query.trim())+"&offset="+offset)
+                all.addAll(page.optJSONArray("users").objects()); people=all.distinctBy{it.str("username")}
+                offset=page.optInt("nextOffset",-1); if(offset<0)break
+            }
+            issue=""
+        }catch(e:CancellationException){throw e}catch(e:Exception){issue=e.message ?: "Could not load directory"}
+    }
 
     fun refresh(){
         scope.launch{
@@ -102,7 +118,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
     if(profileTarget!=null){
         Column(Modifier.fillMaxSize()){
             TextButton(onClick={profileTarget=null}){Icon(Icons.Rounded.ArrowBack,null);Text("Community")}
-            ProfileScreen(vm,targetUser=profileTarget!!,onUpdated={refresh()})
+            ProfileScreen(vm,targetUser=profileTarget!!,onUpdated={refresh()},onBlend={id->profileTarget=null;openPlaylist=JSONObject().put("id",id).put("kind","blend")})
         }
         return
     }
@@ -123,20 +139,23 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             TextButton(onClick={openPlaylist=null}){Icon(Icons.Rounded.ArrowBack,null);Text("Community")}
-            Text(pl.str("title"),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-            Text("Shared playlist · ${pl.str("visibility")}",
+            val actual=details?.optJSONObject("playlist") ?: pl
+            PlaylistMosaic(songs,128.dp)
+            Text(actual.str("title").ifBlank{"Playlist"},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+            Text(if(actual.str("kind")=="blend")"Weekly favorites blend" else "Shared playlist · "+actual.str("visibility"),
                 color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(songs.isNotEmpty()){
                 Button(onClick={player.play(songs)}){Icon(Icons.Rounded.PlayArrow,null);Text("Play all")}
                 songs.forEachIndexed{index,song->
                     ListItem(headlineContent={Text(song.title,maxLines=1)},
                         supportingContent={Text(song.artist)},
-                        leadingContent={Icon(Icons.Rounded.MusicNote,null)},
-                        modifier=Modifier.clickable{player.play(songs,index)})
+                        leadingContent={Cover(song.cover,45.dp)},
+                        trailingContent={if(actual.str("kind")=="blend"){val who=details?.optJSONArray("tracks").objects().getOrNull(index)?.str("added_by").orEmpty();if(who.isNotBlank())SocialAvatar(JSONObject().put("username",who).put("has_avatar",true),Modifier.size(30.dp))}},
+                        colors=ListItemDefaults.colors(containerColor=Color.Transparent),modifier=Modifier.clickable{player.play(songs,index)})
                 }
             }else Text("No songs added yet.")
             val owner=details?.optJSONObject("playlist")?.str("owner")
-            if(owner==vm.account.lowercase()){
+            if(owner==vm.account.lowercase()&&actual.str("kind")!="blend"){
                 SocialCard("Invite a collaborator","They must accept before your private playlist becomes visible."){
                     OutlinedTextField(inviteName,{inviteName=it},label={Text("Username")},
                         singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -173,17 +192,12 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                     }
                 }
                 item {
-                    SocialCard("Find people"){
+                    SocialCard("Discover listeners"){
+                        if(vm.isAdmin)TextButton(onClick={mutate{JobbiApi.post("/api/social/directory/refresh",JSONObject());val page=JobbiApi.getObject("/api/social/people?q="+Uri.encode(query));people=page.optJSONArray("users").objects()}}){Text("Refresh Navidrome directory")}
                         Row(verticalAlignment=Alignment.CenterVertically){
                             OutlinedTextField(query,{query=it},label={Text("Username or display name")},
                                 singleLine=true,modifier=Modifier.weight(1f))
-                            IconButton(onClick={
-                                scope.launch {
-                                    try{people=JobbiApi.getObject("/api/social/people?q="+Uri.encode(query.trim()))
-                                        .optJSONArray("users").objects();issue=""}
-                                    catch(e:Exception){issue=e.message?:"Search failed"}
-                                }
-                            },enabled=query.trim().length>=2){Icon(Icons.Rounded.Search,"Find people")}
+                            Icon(Icons.Rounded.Search,"Filter people")
                         }
                         people.forEach{person->
                             Row(Modifier.fillMaxWidth().clickable{profileTarget=person.str("username")}
@@ -207,7 +221,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                             ListItem(
                                 headlineContent={Text(p.str("title"))},
                                 supportingContent={Text("By @"+p.str("owner")+" · "+p.optInt("song_count")+" songs")},
-                                leadingContent={Icon(Icons.Rounded.Groups,null)},
+                                leadingContent={SocialPlaylistThumbnail(p.str("id"))},colors=ListItemDefaults.colors(containerColor=Color.Transparent),
                                 modifier=Modifier.clickable{openPlaylist=p}
                             )
                         }
@@ -254,6 +268,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                 item {
                     SocialCard("Your friends"){
                         val friends=home?.optJSONArray("friends").objects()
+                        Button(onClick={groupBlend=true},enabled=friends.isNotEmpty()){Icon(Icons.Rounded.Groups,null);Text("Create group blend")}
                         if(friends.isEmpty())Text("Search for people in Discover to add friends.")
                         friends.forEach{person->
                             Row(Modifier.fillMaxWidth().clickable{profileTarget=person.str("username")}
@@ -274,7 +289,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                             ListItem(headlineContent={Text(playlist.str("title"))},
                                 supportingContent={Text("@"+playlist.str("owner")+
                                     " · "+playlist.optInt("song_count")+" songs")},
-                                leadingContent={Icon(Icons.Rounded.QueueMusic,null)},
+                                leadingContent={SocialPlaylistThumbnail(playlist.str("id"))},colors=ListItemDefaults.colors(containerColor=Color.Transparent),
                                 modifier=Modifier.clickable{openPlaylist=playlist})
                         }
                     }
@@ -310,7 +325,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                             ListItem(headlineContent={Text(playlist.str("title"))},
                                 supportingContent={Text(playlist.str("visibility")+" · "+
                                     playlist.optInt("song_count")+" songs")},
-                                leadingContent={Icon(Icons.Rounded.QueueMusic,null)},
+                                leadingContent={SocialPlaylistThumbnail(playlist.str("id"))},colors=ListItemDefaults.colors(containerColor=Color.Transparent),
                                 modifier=Modifier.clickable{openPlaylist=playlist})
                         }
                     }
@@ -318,6 +333,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
             }
         }
     }
+    if(groupBlend) BlendDialog(home?.optJSONArray("friends").objects(),onDismiss={groupBlend=false},onCreated={id->groupBlend=false;openPlaylist=JSONObject().put("id",id).put("kind","blend");refresh()})
     if(createPlaylist)AlertDialog(
         onDismissRequest={createPlaylist=false},
         title={Text("New shared playlist")},
@@ -343,7 +359,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
 }
 
 @Composable
-fun ProfileScreen(vm:MusicViewModel,targetUser:String=vm.account,onUpdated:()->Unit={}){
+fun ProfileScreen(vm:MusicViewModel,targetUser:String=vm.account,onUpdated:()->Unit={},onBlend:(String)->Unit={}){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val mine=targetUser.equals(vm.account,ignoreCase=true)
@@ -354,6 +370,8 @@ fun ProfileScreen(vm:MusicViewModel,targetUser:String=vm.account,onUpdated:()->U
     var error by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     var avatarVersion by remember{mutableIntStateOf(0)}
+    var confirmUnfriend by remember{mutableStateOf(false)}
+    var pairBlend by remember{mutableStateOf(false)}
     fun reload(){
         scope.launch{
             try {
@@ -401,10 +419,13 @@ fun ProfileScreen(vm:MusicViewModel,targetUser:String=vm.account,onUpdated:()->U
             }
         }
         if(!mine&&data!=null){
-            Button(onClick={scope.launch{
+            if(data?.optBoolean("isFriend")==true){
+                OutlinedButton(onClick={confirmUnfriend=true}){Icon(Icons.Rounded.PersonRemove,null);Text("Remove friend")}
+                Button(onClick={pairBlend=true}){Icon(Icons.Rounded.QueueMusic,null);Text("Create blend")}
+            }else Button(onClick={scope.launch{
                 try {
                     JobbiApi.post("/api/social/friends/request",JSONObject().put("username",targetUser))
-                    error="Friend request sent."
+                    reload();onUpdated();error="Friend request sent."
                 }catch(e:Exception){error=e.message?:"Unable to send request"}
             }}){Icon(Icons.Rounded.PersonAdd,null);Text("Send friend request")}
         }
@@ -422,6 +443,9 @@ fun ProfileScreen(vm:MusicViewModel,targetUser:String=vm.account,onUpdated:()->U
                         Spacer(Modifier.width(10.dp))
                         Text("Let other listeners find me")
                     }
+                    val optedIn=data?.optJSONObject("profile")?.optBoolean("blend_opt_in")==true
+                    OutlinedButton(onClick={scope.launch{try{if(optedIn)JobbiApi.delete("/api/social/blend/picks") else JobbiApi.post("/api/social/blend/picks",JSONObject());reload();onUpdated()}catch(e:Exception){error=e.message ?: "Could not update blend sharing"}}}){Text(if(optedIn)"Stop sharing favorites for blends" else "Share favorites for blends")}
+                    Text("Only accepted friends who opt in can participate. Turning sharing off removes your blends.",style=MaterialTheme.typography.bodySmall)
                     FilledTonalButton(onClick={picker.launch("image/*")},enabled=!busy){
                         Icon(Icons.Rounded.PhotoCamera,null)
                         Text(if(busy)"Uploading…" else "Change profile picture")
@@ -447,4 +471,32 @@ fun ProfileScreen(vm:MusicViewModel,targetUser:String=vm.account,onUpdated:()->U
         }
         if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.primary)
     }
+    if(confirmUnfriend)AlertDialog(onDismissRequest={confirmUnfriend=false},title={Text("Remove friend?")},text={Text("This also removes blends you share with this friend.")},confirmButton={TextButton(onClick={confirmUnfriend=false;scope.launch{try{JobbiApi.delete("/api/social/friends/"+Uri.encode(targetUser));reload();onUpdated()}catch(e:Exception){error=e.message ?: "Could not remove friend"}}}){Text("Remove")}},dismissButton={TextButton(onClick={confirmUnfriend=false}){Text("Cancel")}})
+    if(pairBlend)BlendDialog(listOfNotNull(data?.optJSONObject("profile")),preselect=targetUser,onDismiss={pairBlend=false},onCreated={id->pairBlend=false;onBlend(id);onUpdated()})
+}
+
+@Composable
+private fun SocialPlaylistThumbnail(id:String){
+    var tracks by remember(id){mutableStateOf<List<Song>>(emptyList())}
+    LaunchedEffect(id){if(id.isNotBlank())try{tracks=JobbiApi.getObject("/api/social/playlists/"+Uri.encode(id)).optJSONArray("tracks").objects().take(4).map{t->Song(t.str("track_id"),t.str("title"),t.str("artist"),t.str("album"),t.str("coverArt").ifBlank{null},t.optLong("duration"))}}catch(e:CancellationException){throw e}catch(_:Exception){}}
+    PlaylistMosaic(tracks,48.dp)
+}
+@Composable
+private fun BlendDialog(friends:List<JSONObject>,preselect:String?=null,onDismiss:()->Unit,onCreated:(String)->Unit){
+    val scope=rememberCoroutineScope()
+    var selected by remember{mutableStateOf(listOfNotNull(preselect).toSet())}
+    var issue by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    AlertDialog(onDismissRequest={if(!busy)onDismiss()},title={Text("Create weekly blend")},
+        text={Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("40 favorite songs, divided as evenly as possible and refreshed each week. All participants must opt in.",style=MaterialTheme.typography.bodySmall)
+            TextButton(onClick={scope.launch{try{JobbiApi.post("/api/social/blend/picks",JSONObject());issue="Your favorites are shared for blends."}catch(e:Exception){issue=e.message ?: "Could not opt in"}}}){Text("Share my favorites for blends")}
+            friends.forEach{friend->val id=friend.str("username");val opted=friend.optBoolean("blend_opt_in")
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(checked=id in selected,onCheckedChange={checked->selected=if(checked)selected+id else selected-id},enabled=opted&&(id in selected||selected.size<9))
+                    SocialAvatar(friend,Modifier.size(36.dp));Column(Modifier.weight(1f).padding(start=8.dp)){Text(friend.titleName());if(!opted)Text("Must opt in first",style=MaterialTheme.typography.bodySmall)}
+                }
+            }
+            if(issue.isNotBlank())Text(issue,color=MaterialTheme.colorScheme.error)
+        }},confirmButton={TextButton(enabled=!busy&&selected.isNotEmpty()&&friends.filter{it.str("username") in selected}.all{it.optBoolean("blend_opt_in")},onClick={busy=true;scope.launch{try{val data=JobbiApi.post("/api/social/blends",JSONObject().put("usernames",JSONArray(selected.sorted())));val id=data.str("id");require(id.isNotBlank()){"No blend returned"};onCreated(id)}catch(e:Exception){issue=e.message ?: "Could not create blend"}finally{busy=false}}}){Text(if(busy)"Creating…" else "Create blend")}},dismissButton={TextButton(onClick=onDismiss,enabled=!busy){Text("Cancel")}})
 }

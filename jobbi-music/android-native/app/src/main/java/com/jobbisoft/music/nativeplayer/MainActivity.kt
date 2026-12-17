@@ -148,6 +148,9 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.offset
@@ -200,8 +203,11 @@ private val JobbiSky = Color(0xFF2991EB)
 private val JobbiAmber = Color(0xFFE6942B)
 
 @Composable
-private fun JobbiTheme(content: @Composable () -> Unit) {
-    val dark=isSystemInDarkTheme()
+private fun JobbiTheme(vm:MusicViewModel,content: @Composable () -> Unit) {
+    val dark=when(vm.themeMode){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
+    val accent=musicColor(vm.accentHex)
+    val glass=musicColor(vm.backgroundHex)
+    val base=if(dark)Color(0xFF14141A) else Color(0xFFF5F3F9)
     val colors=if(dark) darkColorScheme(
         primary=Color(0xFFA9A2FF),onPrimary=Color(0xFF16112B),
         secondary=Color(0xFF80DED4),onSecondary=Color(0xFF0E302C),
@@ -227,7 +233,24 @@ private fun JobbiTheme(content: @Composable () -> Unit) {
         primaryContainer=Color(0xFFE4E2FF),
         onPrimaryContainer=Color(0xFF24205D)
     )
-    MaterialTheme(colorScheme=colors,content=content)
+    val theme=colors.copy(
+        primary=lerp(accent,if(dark)Color.White else Color.Black,if(dark).28f else .16f),
+        secondary=lerp(glass,if(dark)Color.White else Color.Black,if(dark).28f else .18f),
+        surface=lerp(base,accent,.10f).copy(alpha=.45f),
+        surfaceContainer=lerp(base,accent,.14f).copy(alpha=.55f),
+        surfaceContainerHigh=lerp(base,glass,.18f).copy(alpha=.62f),
+        surfaceVariant=lerp(base,glass,.18f).copy(alpha=.48f)
+    )
+    CompositionLocalProvider(LocalJobbiDark provides dark){
+        MaterialTheme(colorScheme=theme){
+            Surface(color=Color.Transparent,contentColor=theme.onSurface){
+                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
+                    lerp(base,accent,if(dark).35f else .20f),
+                    lerp(base,glass,if(dark).27f else .15f),base
+                )))){content()}
+            }
+        }
+    }
 }
 
 @Composable
@@ -263,12 +286,17 @@ private fun JobbiAccountAvatar(vm:MusicViewModel,onClick:()->Unit) {
 private data class DownloadChoice(val kind:String,val title:String,val id:String="")
 private data class BulkChoice(val songs:List<Song>,val sourceId:String?=null,
     val indices:List<Int> = emptyList(), val move:Boolean=false)
-private data class Dest(val name: String, val icon: ImageVector)
-private val tabs = listOf(
+private data class Dest(val name: String, val icon: ImageVector,val title:String=name)
+private val allTabs = listOf(
     Dest("Home", Icons.Rounded.Home),
     Dest("Community", Icons.Rounded.Groups),
     Dest("Library", Icons.Rounded.LibraryMusic),
-    Dest("Search", Icons.Rounded.Search)
+    Dest("Search", Icons.Rounded.Search),
+    Dest("Favorites",Icons.Rounded.Favorite),
+    Dest("Downloads",Icons.Rounded.Download,"Downloads"),
+    Dest("PlaylistDirectory",Icons.Rounded.PlaylistPlay,"Playlists"),
+    Dest("Artists",Icons.Rounded.Mic),
+    Dest("AlbumDirectory",Icons.Rounded.Album,"Albums")
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -280,6 +308,7 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
     var showNowPlaying by remember { mutableStateOf(false) }
     var openQueueFirst by remember { mutableStateOf(false) }
     var addSong by remember { mutableStateOf<Song?>(null) }
+    var removePlaylistSong by remember { mutableStateOf<Song?>(null) }
     var createPlaylist by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf(false) }
     var bulkChoice by remember { mutableStateOf<BulkChoice?>(null) }
@@ -312,7 +341,8 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
         val value = vm.error.ifBlank { vm.message }.ifBlank { player.error }
         if(value.isNotBlank())snack.showSnackbar(value,withDismissAction=true)
     }
-    JobbiTheme {
+    val tabs=vm.visibleTabs.mapNotNull { id -> allTabs.firstOrNull{it.name==id} }
+    JobbiTheme(vm) {
         if(vm.restoringSession){
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
                 Column(horizontalAlignment=Alignment.CenterHorizontally,
@@ -331,16 +361,15 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
         }
         // iPhone opens Account from the avatar as a separate NavigationStack
         // sheet. Do not leave Android's tab bar and mini player underneath it.
-        if(vm.selected=="More") {
-            val accountBackground=if(isSystemInDarkTheme())Color(0xFF1C1C1E)
-                else Color(0xFFF2F2F7)
+        if(vm.selected in setOf("More","Appearance")) {
+            val accountBackground=Color.Transparent
             Scaffold(
                 containerColor=accountBackground,
                 topBar={
                     MediumTopAppBar(
-                        title={Text("Account",fontSize=32.sp,fontWeight=FontWeight.Bold)},
+                        title={Text(if(vm.selected=="Appearance")"Appearance & Tabs" else "Account",fontSize=27.sp,fontWeight=FontWeight.Bold)},
                         actions={
-                            TextButton(onClick={vm.select(accountReturnTab)}){Text("Done")}
+                            TextButton(onClick={vm.select(if(vm.selected=="Appearance")"More" else accountReturnTab.takeIf{it in vm.visibleTabs} ?: vm.visibleTabs.first())}){Text(if(vm.selected=="Appearance")"Back" else "Done")}
                         },
                         colors=TopAppBarDefaults.mediumTopAppBarColors(
                             containerColor=accountBackground,
@@ -351,13 +380,14 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
             ){ accountPadding ->
                 Box(Modifier.fillMaxSize().padding(accountPadding)
                     .background(accountBackground)) {
-                    MoreScreen(vm,player)
+                    if(vm.selected=="Appearance")AppearanceScreen(vm) else MoreScreen(vm,player)
                 }
             }
             return@JobbiTheme
         }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            containerColor=Color.Transparent,
             topBar = {
                 val label=when(vm.selected){
                     "Detail"->vm.detail?.title?:"Collection"
@@ -429,13 +459,13 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                     MediumTopAppBar(
                         title=heading,navigationIcon=leading,actions=trailing,
                         colors=TopAppBarDefaults.mediumTopAppBarColors(
-                            containerColor=MaterialTheme.colorScheme.background,
-                            scrolledContainerColor=MaterialTheme.colorScheme.background)
+                            containerColor=Color.Transparent,
+                            scrolledContainerColor=Color.Transparent)
                     )
                 }else{
                     TopAppBar(title=heading,navigationIcon=leading,actions=trailing,
                         colors=TopAppBarDefaults.topAppBarColors(
-                            containerColor=MaterialTheme.colorScheme.background))
+                            containerColor=Color.Transparent))
                 }
             },
             snackbarHost = { if(!showNowPlaying) SnackbarHost(snack) },
@@ -453,13 +483,13 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                         exit=slideOutVertically{it}+fadeOut()) {
                         MiniPlayer(player,onOpen={showNowPlaying=true})
                     }
-                    val darkTabs=isSystemInDarkTheme()
+                    val darkTabs=LocalJobbiDark.current
                     Surface(
                         modifier=Modifier.fillMaxWidth()
                             .padding(horizontal=13.dp,vertical=4.dp)
                             .height(61.dp),
                         shape=RoundedCornerShape(32.dp),
-                        color=if(darkTabs)Color(0xE633333B)else Color(0xF9FCFCFD),
+                        color=MaterialTheme.colorScheme.surfaceContainerHigh,
                         shadowElevation=3.dp
                     ){
                         Row(Modifier.fillMaxSize().padding(horizontal=5.dp),
@@ -467,18 +497,17 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                             tabs.forEach { destination ->
                                 val active=vm.selected==destination.name ||
                                     (destination.name=="Search"&&vm.selected=="Server") ||
-                                    (destination.name=="Library"&&vm.selected in listOf(
+                                    (vm.selected !in vm.visibleTabs && destination.name=="Library"&&vm.selected in listOf(
                                         "Detail","Favorites","Downloads","Artists","ArtistDetail",
                                         "PlaylistDirectory","AlbumDirectory","SavedImports"))
-                                val activeColor=if(darkTabs)Color(0xFF8FB4FF)
-                                    else Color(0xFF2384E9)
+                                val activeColor=MaterialTheme.colorScheme.primary
                                 val iconTint=if(active)activeColor
                                     else MaterialTheme.colorScheme.onSurface
                                 Column(
                                     modifier=Modifier.weight(1f).fillMaxHeight()
                                         .clip(RoundedCornerShape(28.dp))
                                         .clickable{vm.select(destination.name)}
-                                        .semantics{contentDescription=destination.name+" tab"},
+                                        .semantics{contentDescription=destination.title+" tab"},
                                     horizontalAlignment=Alignment.CenterHorizontally,
                                     verticalArrangement=Arrangement.Center
                                 ){
@@ -492,7 +521,7 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                                         Icon(destination.icon,contentDescription=null,
                                             tint=iconTint,modifier=Modifier.size(21.dp))
                                     }
-                                    Text(destination.name,fontSize=10.sp,
+                                    Text(destination.title,fontSize=10.sp,
                                         fontWeight=if(active)FontWeight.SemiBold
                                             else FontWeight.Normal,
                                         color=iconTint,maxLines=1)
@@ -567,18 +596,21 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                     .navigationBarsPadding()
             ) {
                 NowPlayingScreen(vm,player,startWithQueue=openQueueFirst,
-                    onAddToPlaylist={addSong=it},
+                    onAddToPlaylist={showNowPlaying=false;addSong=it},
+                    onRemoveFromPlaylist={showNowPlaying=false;removePlaylistSong=it},
+                    onRemoveFromNas={showNowPlaying=false;vm.prepareSongRemoval(listOf(it))},
                     onClose={showNowPlaying=false;openQueueFirst=false})
                 SnackbarHost(snack,modifier=Modifier.align(Alignment.BottomCenter))
             }
         }
+        removePlaylistSong?.let { song -> RemoveFromPlaylistDialog(vm,song,onDismiss={removePlaylistSong=null}) }
         if(addSong!=null) AlertDialog(
             onDismissRequest={addSong=null}, title={Text("Add to playlist")},
             text={
                 Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                     addSong?.let { Text(it.title,style=MaterialTheme.typography.titleSmall) }
                     if(vm.playlists.isEmpty())Text("Create a playlist in Library first.")
-                    vm.playlists.forEach { playlist ->
+                    vm.playlists.filter{it.owner.isBlank()||it.owner==vm.account}.forEach { playlist ->
                         TextButton(onClick={
                             addSong?.let { vm.addToPlaylist(it,playlist.id) }
                             addSong=null
@@ -671,6 +703,7 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                             Text((song?.optString("artist")?:"")+" — "+
                                 (song?.optString("title")?:"Recording"),
                                 fontWeight=FontWeight.SemiBold)
+                            Text("Downloaded by: "+impact.optStr("downloadedBy","Unknown / imported outside Jobbi Music"),style=MaterialTheme.typography.bodySmall)
                             val refs=impact.optJSONArray("references")
                             if(refs==null||refs.length()==0)Text(
                                 "No references found in accessible playlists.",
@@ -769,7 +802,7 @@ private fun LoginScreen(vm:MusicViewModel) {
     var server by remember(vm.server) { mutableStateOf(vm.server) }
     var keepSignedIn by remember { mutableStateOf(true) }
     val dim=MaterialTheme.colorScheme.onSurfaceVariant
-    val isDark=isSystemInDarkTheme()
+    val isDark=LocalJobbiDark.current
     val card=if(isDark)Color(0xFF2C2C35)else Color(0xF9FFFFFF)
     Column(
         modifier=Modifier.fillMaxSize().background(
@@ -1076,7 +1109,7 @@ private fun AlbumShelf(title:String,albums:List<Album>,open:(String)->Unit) {
 }
 
 @Composable
-private fun Cover(art:String?,size: androidx.compose.ui.unit.Dp,modifier:Modifier=Modifier) {
+internal fun Cover(art:String?,size: androidx.compose.ui.unit.Dp,modifier:Modifier=Modifier) {
     val context=LocalContext.current
     val loader=remember { ImageLoader.Builder(context.applicationContext).okHttpClient(JobbiApi.client).build() }
     Box(modifier.size(size).clip(RoundedCornerShape(12.dp))
@@ -1350,7 +1383,7 @@ private fun SearchScreen(vm:MusicViewModel,player:NativePlayer,onSongAdd:(Song)-
         if(vm.searchingLibrary)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(!vm.searchingLibrary&&vm.searchQuery.isNotBlank()&&
             vm.lastSearchedTerm==vm.searchQuery.trim()&&
-            vm.searchResult.albums.isEmpty()&&vm.searchResult.songs.isEmpty()) {
+            vm.searchResult.albums.isEmpty()&&vm.searchResult.songs.isEmpty()&&vm.searchResult.artists.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(horizontal=19.dp,vertical=12.dp)){
                 Text("No matches in your indexed library.",
                     style=MaterialTheme.typography.bodyMedium)
@@ -1367,6 +1400,10 @@ private fun SearchScreen(vm:MusicViewModel,player:NativePlayer,onSongAdd:(Song)-
         LazyColumn(contentPadding=PaddingValues(bottom=20.dp)) {
             if(vm.searchQuery.isBlank()&&vm.home.recent.isNotEmpty()){
                 item{AlbumShelf("Recently Added",vm.home.recent,vm::openAlbum)}
+            }
+            if(vm.searchResult.artists.isNotEmpty()) {
+                item { Text("Artists",Modifier.padding(18.dp),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) }
+                items(vm.searchResult.artists,key={"artist:"+it.id}){artist-> ArtistResultRow(artist,onClick={vm.openArtist(artist.id,artist.cover)}) }
             }
             if(vm.searchResult.albums.isNotEmpty()) {
                 item { AlbumShelf("Albums",vm.searchResult.albums,vm::openAlbum) }
@@ -1583,10 +1620,7 @@ private fun LibraryScreen(vm:MusicViewModel,onCreate:()->Unit,
             Card(Modifier.fillMaxWidth().clickable{vm.openPlaylist(playlist.id)},
                 shape=RoundedCornerShape(18.dp)) {
                 Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Surface(color=JobbiViolet.copy(alpha=.16f),shape=RoundedCornerShape(16.dp)){
-                        Icon(Icons.Rounded.LibraryMusic,null,Modifier.padding(13.dp),
-                            tint=JobbiViolet)
-                    }
+                    PlaylistThumbnail(vm,playlist,54.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(playlist.name,fontWeight=FontWeight.Bold)
@@ -1754,11 +1788,7 @@ private fun PlaylistDirectoryScreen(vm:MusicViewModel,onCreate:()->Unit){
                 .clickable{vm.openPlaylist(playlist.id)}
                 .padding(vertical=9.dp,horizontal=6.dp),
                 verticalAlignment=Alignment.CenterVertically){
-                Surface(color=JobbiViolet.copy(alpha=.15f),
-                    shape=RoundedCornerShape(13.dp)){
-                    Icon(Icons.Rounded.LibraryMusic,null,tint=JobbiViolet,
-                        modifier=Modifier.size(54.dp).padding(14.dp))
-                }
+                PlaylistThumbnail(vm,playlist,54.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)){
                     Text(playlist.name,maxLines=1,overflow=TextOverflow.Ellipsis,
@@ -1894,21 +1924,7 @@ private fun ArtistDirectoryScreen(vm:MusicViewModel) {
             TextButton(onClick=vm::loadArtists){Text("Refresh artists")}
         }
         items(filtered,key={it.id}){artist->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .clickable{vm.openArtist(artist.id)}
-                .padding(vertical=10.dp,horizontal=7.dp),
-                verticalAlignment=Alignment.CenterVertically) {
-                Surface(color=JobbiAmber.copy(alpha=.16f),
-                    shape=RoundedCornerShape(14.dp)){
-                    Icon(Icons.Rounded.Mic,null,
-                        Modifier.size(54.dp).padding(14.dp),tint=JobbiAmber)
-                }
-                Spacer(Modifier.width(14.dp))
-                Text(artist.name,modifier=Modifier.weight(1f),
-                    fontWeight=FontWeight.SemiBold)
-                Icon(Icons.Rounded.ChevronRight,null,
-                    tint=MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            ArtistResultRow(artist,onClick={vm.openArtist(artist.id,artist.cover)})
         }
     }
 }
@@ -1919,7 +1935,8 @@ private fun ArtistDetailScreen(vm:MusicViewModel,player:NativePlayer,
     LazyColumn(contentPadding=PaddingValues(bottom=30.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp)) {
         item {
-            Column(Modifier.padding(horizontal=21.dp,vertical=13.dp)){
+            Column(Modifier.fillMaxWidth().padding(horizontal=21.dp,vertical=13.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+                ArtistArtwork(vm.artistCover,150.dp)
                 Text(vm.artistName,fontSize=29.sp,fontWeight=FontWeight.Bold)
                 Text("${vm.artistSongs.size} recordings",
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1953,6 +1970,7 @@ private fun ArtistDetailScreen(vm:MusicViewModel,player:NativePlayer,
                 removeOffline={vm.removeOfflineSong(song)},
                 add={onSongAdd(song)},
                 removeFromNas={vm.prepareSongRemoval(listOf(song))})
+            if(song.id in vm.artistPlaylistSongs || song.downloadedByYou)Text(listOfNotNull("In your playlists".takeIf{song.id in vm.artistPlaylistSongs},"Added to NAS by you".takeIf{song.downloadedByYou}).joinToString(" · "),Modifier.padding(start=72.dp,bottom=5.dp),style=MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -1963,7 +1981,7 @@ private fun CustomCollectionCover(detail:Listing,revision:Int){
     val loader=remember { ImageLoader.Builder(context.applicationContext)
         .okHttpClient(JobbiApi.client).build() }
     Box(Modifier.size(122.dp).clip(RoundedCornerShape(18.dp))){
-        Cover(detail.songs.firstOrNull()?.cover,122.dp)
+        if(detail.isPlaylist)PlaylistMosaic(detail.songs,122.dp) else Cover(detail.songs.firstOrNull()?.cover,122.dp)
         val kind=if(detail.isPlaylist)"playlist" else "album"
         val overlay=JobbiApi.authenticatedUrl(
             "/api/artwork/"+kind+"/"+Uri.encode(detail.id))+"?v="+revision
@@ -2167,10 +2185,10 @@ private fun DetailScreen(vm:MusicViewModel,player:NativePlayer,onSongAdd:(Song)-
 private fun MiniPlayer(player:NativePlayer,onOpen:()->Unit) {
     val song=player.active ?: return
     var dragAmount by remember(song.id){mutableFloatStateOf(0f)}
-    val iosBlue=if(isSystemInDarkTheme())Color(0xFF8FB4FF) else Color(0xFF2384E9)
+    val iosBlue=MaterialTheme.colorScheme.onSurface
     Surface(
         tonalElevation=0.dp,shadowElevation=3.dp,
-        modifier=Modifier.padding(horizontal=8.dp,vertical=4.dp)
+        modifier=Modifier.padding(horizontal=13.dp,vertical=4.dp)
             .fillMaxWidth()
             .pointerInput(song.id){
                 detectHorizontalDragGestures(
@@ -2184,8 +2202,8 @@ private fun MiniPlayer(player:NativePlayer,onOpen:()->Unit) {
                     onHorizontalDrag={_,delta->dragAmount+=delta}
                 )
             },
-        shape=RoundedCornerShape(21.dp),
-        color=if(isSystemInDarkTheme())Color(0xF53A3A44) else Color(0xF6F8F8FB)
+        shape=CircleShape,
+        color=MaterialTheme.colorScheme.surfaceContainerHigh
     ){
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=5.dp),
             verticalAlignment=Alignment.CenterVertically,
@@ -2252,10 +2270,11 @@ private fun MusicGlassSlider(
 
 @Composable
 private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
-                             startWithQueue:Boolean=false,onAddToPlaylist:(Song)->Unit={},onClose:()->Unit={}) {
+                             startWithQueue:Boolean=false,onAddToPlaylist:(Song)->Unit={},onRemoveFromPlaylist:(Song)->Unit={},onRemoveFromNas:(Song)->Unit={},onClose:()->Unit={}) {
     var viewingQueue by remember { mutableStateOf(startWithQueue) }
     var showingLyrics by remember { mutableStateOf(false) }
     var showingMenu by remember { mutableStateOf(false) }
+    var artistMenu by remember { mutableStateOf(false) }
     if(viewingQueue){
         // Up Next stays truly full-screen and readable when Android itself
         // uses a light theme; the player is intentionally always dark.
@@ -2344,7 +2363,7 @@ private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
                     }
                     DropdownMenu(expanded=showingMenu,onDismissRequest={showingMenu=false}){
                         DropdownMenuItem(text={Text("Toggle Favorite")},
-                            leadingIcon={Icon(Icons.Rounded.Star,null)},
+                            leadingIcon={Icon(if(song.id in vm.favoriteIds)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,null)},
                             onClick={vm.toggleFavorite(song);showingMenu=false})
                         DropdownMenuItem(text={Text("Play Next")},
                             leadingIcon={Icon(Icons.Rounded.PlaylistPlay,null)},
@@ -2353,6 +2372,8 @@ private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
                             leadingIcon={Icon(Icons.Rounded.PlaylistAdd,null)},
                             enabled=!vm.offlineMode&&!vm.busy,
                             onClick={showingMenu=false;onAddToPlaylist(song)})
+                        DropdownMenuItem(text={Text("Remove from playlist")},leadingIcon={Icon(Icons.Rounded.RemoveCircleOutline,null)},enabled=!vm.offlineMode,onClick={showingMenu=false;onRemoveFromPlaylist(song)})
+                        DropdownMenuItem(text={Text("Remove from NAS")},leadingIcon={Icon(Icons.Rounded.DeleteOutline,null)},enabled=!vm.offlineMode,onClick={showingMenu=false;onRemoveFromNas(song)})
                         HorizontalDivider()
                         for(minutes in listOf(15,30,45,60)){
                             DropdownMenuItem(text={Text("Pause in "+minutes+" minutes")},
@@ -2378,7 +2399,7 @@ private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                         if(lyricsOpen){
                             NativeLyricsPanel(songId=song.id,positionMs=player.position,
-                                onSeek={player.seek(it)},modifier=Modifier.fillMaxWidth())
+                                onSeek={player.seek(it)},modifier=Modifier.fillMaxWidth(),accountKey=vm.server+"|"+vm.account)
                         }else{
                             Cover(song.cover,artSize,modifier=Modifier
                                 .shadow(18.dp,RoundedCornerShape(13.dp)))
@@ -2406,13 +2427,18 @@ private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
                     Column(Modifier.weight(1f)){
                         Text(song.title,fontSize=22.sp,fontWeight=FontWeight.Bold,
                             maxLines=1,overflow=TextOverflow.Ellipsis,color=white)
-                        Text(song.artist,fontSize=18.sp,maxLines=1,
-                            overflow=TextOverflow.Ellipsis,color=muted)
+                        Box {
+                            Text(song.artist,fontSize=18.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=muted,modifier=Modifier.clickable{artistMenu=true})
+                            DropdownMenu(expanded=artistMenu,onDismissRequest={artistMenu=false}){
+                                DropdownMenuItem(text={Text("Go to artist")},onClick={artistMenu=false;onClose();vm.openSongArtist(song)})
+                                DropdownMenuItem(text={Text("Go to album")},onClick={artistMenu=false;onClose();vm.openSongAlbum(song)})
+                            }
+                        }
                     }
                     IconButton(onClick={vm.toggleFavorite(song)},modifier=Modifier.size(48.dp)){
-                        Icon(if(song.id in vm.favoriteIds)Icons.Rounded.Star
-                             else Icons.Rounded.StarBorder,
-                            contentDescription="Toggle Favorite",tint=white,
+                        Icon(if(song.id in vm.favoriteIds)Icons.Rounded.Favorite
+                             else Icons.Rounded.FavoriteBorder,
+                            contentDescription="Toggle Favorite",tint=if(song.id in vm.favoriteIds)JobbiCoral else white,
                             modifier=Modifier.size(24.dp))
                     }
                 }
@@ -2673,6 +2699,8 @@ private fun MoreScreen(vm:MusicViewModel,player:NativePlayer) {
         Surface(shape=RoundedCornerShape(17.dp),
             color=MaterialTheme.colorScheme.surface) {
             Column {
+                AccountLinkRow("Appearance & Tabs",Icons.Rounded.Palette,JobbiViolet,onClick={vm.select("Appearance")})
+                divider()
                 AccountValueRow("Signed in as",vm.account)
                 divider()
                 AccountValueRow("Server",vm.server)

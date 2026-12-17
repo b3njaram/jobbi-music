@@ -29,16 +29,21 @@ struct CollectionImportsView: View {
 
     var body: some View {
         List {
+            Group {
             Section {
+                Group {
                 Text("Your imported collection JSON and song-by-song progress are saved on your NAS. Imports continue when this iPhone and your browser are closed.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             if let error {
                 Section {
+                    Group {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
             }
             if jobs.isEmpty && !loading {
                 ContentUnavailableView("No saved imports",
@@ -47,6 +52,7 @@ struct CollectionImportsView: View {
             }
             ForEach(jobs) { job in
                 Section {
+                    Group {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(job.filename)
                             .font(.headline)
@@ -81,8 +87,10 @@ struct CollectionImportsView: View {
                         .disabled(busyID == job.id)
                     }
                     .padding(.vertical, 5)
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
             }
+            }.listRowBackground(Color.clear)
         }
         .navigationTitle("Saved imports")
         .toolbar {

@@ -233,11 +233,15 @@ struct MusicSongShelfDetail: View {
 
     var body: some View {
         List {
+            Group {
             Section("Songs") {
+                Group {
                 ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
                     SongRow(song: song, queue: songs, index: index)
                 }
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .navigationTitle(title)

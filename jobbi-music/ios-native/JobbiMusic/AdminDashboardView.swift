@@ -50,11 +50,13 @@ struct AdminDashboardView: View {
 
     var body: some View {
         Form {
+            Group {
             if api.user?.admin != true {
                 ContentUnavailableView("Administrator only", systemImage: "lock.shield")
             } else {
                 if let overview {
                     Section("Server") {
+                        Group {
                         LabeledContent("Indexed recordings",
                             value: overview.indexedSongs.map(String.init) ?? "Unavailable")
                         LabeledContent("Indexed albums",
@@ -73,8 +75,10 @@ struct AdminDashboardView: View {
                             value: overview.directSearchConfigured == true ? "Yes" : "No")
                         LabeledContent("Secure cookies",
                             value: overview.httpsOnlyCookies == true ? "Enabled" : "Unavailable")
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     Section("Maintenance") {
+                        Group {
                         Button {
                             Task { await rescan() }
                         } label: { Label("Rescan music library", systemImage: "arrow.clockwise") }
@@ -83,8 +87,10 @@ struct AdminDashboardView: View {
                             Task { await reload() }
                         } label: { Label("Refresh server status", systemImage: "arrow.triangle.2.circlepath") }
                             .disabled(working)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     Section("Listener accounts") {
+                        Group {
                         if let accounts {
                             if accounts.users.isEmpty {
                                 Text("No accounts were returned.")
@@ -117,10 +123,12 @@ struct AdminDashboardView: View {
                         } else {
                             ProgressView("Loading accounts…")
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     if overview.accountManagementEnabled == true &&
                        accounts?.readOnly != true {
                         Section("Create a listener account") {
+                            Group {
                             TextField("Username", text: $username)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                             TextField("Display name", text: $fullName)
@@ -134,7 +142,8 @@ struct AdminDashboardView: View {
                             .disabled(working || username.isEmpty || password.count < 8)
                             Text("New accounts are listeners, never administrators. Share their credentials privately.")
                                 .font(.caption).foregroundStyle(.secondary)
-                        }
+                            }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
                     }
                 } else if working {
                     ProgressView("Loading your NAS administration dashboard…")
@@ -149,10 +158,13 @@ struct AdminDashboardView: View {
                 }
                 if let error {
                     Section("Error") {
+                        Group {
                         Text(error).foregroundStyle(.red).font(.footnote)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
             }
+            }.listRowBackground(Color.clear)
         }
         .navigationTitle("Admin Console")
         .task { if api.user?.admin == true { await reload() } }
