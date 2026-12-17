@@ -438,7 +438,7 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                             containerColor=MaterialTheme.colorScheme.background))
                 }
             },
-            snackbarHost = { SnackbarHost(snack) },
+            snackbarHost = { if(!showNowPlaying) SnackbarHost(snack) },
             bottomBar = {
                 // Edge-to-edge MainActivity deliberately draws behind system bars.
                 // Scaffold does not automatically inset custom bottomBar content.
@@ -567,13 +567,16 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                     .navigationBarsPadding()
             ) {
                 NowPlayingScreen(vm,player,startWithQueue=openQueueFirst,
+                    onAddToPlaylist={addSong=it},
                     onClose={showNowPlaying=false;openQueueFirst=false})
+                SnackbarHost(snack,modifier=Modifier.align(Alignment.BottomCenter))
             }
         }
         if(addSong!=null) AlertDialog(
             onDismissRequest={addSong=null}, title={Text("Add to playlist")},
             text={
-                Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    addSong?.let { Text(it.title,style=MaterialTheme.typography.titleSmall) }
                     if(vm.playlists.isEmpty())Text("Create a playlist in Library first.")
                     vm.playlists.forEach { playlist ->
                         TextButton(onClick={
@@ -2249,7 +2252,7 @@ private fun MusicGlassSlider(
 
 @Composable
 private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
-                             startWithQueue:Boolean=false,onClose:()->Unit={}) {
+                             startWithQueue:Boolean=false,onAddToPlaylist:(Song)->Unit={},onClose:()->Unit={}) {
     var viewingQueue by remember { mutableStateOf(startWithQueue) }
     var showingLyrics by remember { mutableStateOf(false) }
     var showingMenu by remember { mutableStateOf(false) }
@@ -2346,6 +2349,10 @@ private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
                         DropdownMenuItem(text={Text("Play Next")},
                             leadingIcon={Icon(Icons.Rounded.PlaylistPlay,null)},
                             onClick={player.playNext(song);showingMenu=false})
+                        DropdownMenuItem(text={Text("Add to playlist")},
+                            leadingIcon={Icon(Icons.Rounded.PlaylistAdd,null)},
+                            enabled=!vm.offlineMode&&!vm.busy,
+                            onClick={showingMenu=false;onAddToPlaylist(song)})
                         HorizontalDivider()
                         for(minutes in listOf(15,30,45,60)){
                             DropdownMenuItem(text={Text("Pause in "+minutes+" minutes")},

@@ -185,6 +185,32 @@ class JobbiDeviceSmokeTest {
         }
     }
 
+    @Test fun nowPlayingMenuOpensPlaylistPickerForCurrentSong(){
+        val vm=ViewModelProvider(rule.activity)[MusicViewModel::class.java]
+        rule.waitUntil(25000){!vm.restoringSession}
+        rule.runOnUiThread {
+            vm.installParityScreenshotFixture()
+            vm.showParityScreenshotScreen("Home")
+        }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Open Now Playing",useUnmergedTree=true).performClick()
+        rule.waitUntil(10000){
+            rule.onAllNodesWithContentDescription("More and Sleep Timer",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("More and Sleep Timer",useUnmergedTree=true).performClick()
+        rule.onNodeWithText("Add to playlist").performClick()
+        rule.waitUntil(7000){
+            rule.onAllNodesWithText("Evening Mix",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(rule.onAllNodesWithText("Sunset Drive",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty())
+        rule.onNodeWithText("Close").performClick()
+        rule.waitUntil(7000){
+            rule.onAllNodesWithText("Evening Mix",useUnmergedTree=true).fetchSemanticsNodes().isEmpty()
+        }
+        // No fixture mutations or network calls: the actual save path is
+        // the existing verified MusicViewModel.addToPlaylist operation.
+    }
+
     @Test fun floatingTabsAndMiniPlayerStayAboveAndroidSystemNavigationBar(){
         val vm=ViewModelProvider(rule.activity)[MusicViewModel::class.java]
         rule.waitUntil(25000){!vm.restoringSession}

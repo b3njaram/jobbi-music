@@ -1,0 +1,149 @@
+name: Publish Jobbi Home mobile previews
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'jobbi-music/android-native/**'
+      - 'jobbi-music/ios-native/**'
+      - '.github/workflows/jobbi-home-mobile-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: jobbi-home-mobile-preview
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android SDK
+        run: |
+          set -eu
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Keep preview debug signing identity (best effort)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: jobbi-home-native-preview-debug-signing-v1
+      - name: Test native Android source
+        run: gradle --no-daemon -p jobbi-music/android-native :app:testDebugUnitTest
+      - name: Prepare independent Jobbi Home app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('jobbi-music/android-native/app')
+          # A neutral, reserved non-resolving default; customers enter the
+          # private HTTPS URL shown on their own Home dashboard.
+          for file in (root/'src/main').rglob('*'):
+              if file.is_file() and file.suffix in ('.kt','.java','.xml'):
+                  text=file.read_text()
+                  file.write_text(text.replace('https://music.jobbisoft.com.mx','https://music.example.invalid'))
+          gradle=root/'build.gradle.kts'
+          data=gradle.read_text()
+          assert 'applicationId = "com.jobbisoft.music.nativeplayer"' in data
+          gradle.write_text(data.replace('applicationId = "com.jobbisoft.music.nativeplayer"','applicationId = "com.jobbisoft.music.home"'))
+          assert not any('music.jobbisoft.com.mx' in p.read_text() for p in (root/'src/main').rglob('*') if p.is_file() and p.suffix in ('.kt','.java','.xml'))
+          PY
+      - name: Assemble debug-signed preview APK and verify signature
+        run: |
+          gradle --no-daemon -p jobbi-music/android-native :app:assembleDebug
+          apk=jobbi-music/android-native/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          version="$(sed -n 's/.*versionName = "\(.*\)"/\1/p' jobbi-music/android-native/app/build.gradle.kts)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir mobile-android
+          cp "$apk" "mobile-android/Jobbi-Home-Music-Android-$version-PREVIEW.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jobbi-home-android-preview
+          path: mobile-android/*.apk
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare independent Jobbi Home app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('jobbi-music/ios-native')
+          for file in (root/'JobbiMusic').rglob('*.swift'):
+              text=file.read_text()
+              file.write_text(text.replace('https://music.jobbisoft.com.mx','https://music.example.invalid'))
+          project=root/'project.yml'
+          data=project.read_text()
+          assert 'PRODUCT_BUNDLE_IDENTIFIER: com.jobbisoft.jobbi.music\n' in data
+          project.write_text(data.replace('PRODUCT_BUNDLE_IDENTIFIER: com.jobbisoft.jobbi.music\n','PRODUCT_BUNDLE_IDENTIFIER: com.jobbisoft.jobbi.music.home\n'))
+          assert not any('music.jobbisoft.com.mx' in p.read_text() for p in (root/'JobbiMusic').rglob('*.swift'))
+          PY
+      - name: Compile unsigned iPhone device app
+        working-directory: jobbi-music/ios-native
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project JobbiMusic.xcodeproj -scheme JobbiMusic \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/HomeDeviceBuild" CODE_SIGNING_ALLOWED=NO build
+          APP="$RUNNER_TEMP/HomeDeviceBuild/Build/Products/Release-iphoneos/JobbiMusic.app"
+          test -s "$APP/JobbiMusic"
+          test -s "$APP/Assets.car"
+          version="$(plutil -extract CFBundleShortVersionString raw -o - "$APP/Info.plist")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$APP/Info.plist")" = com.jobbisoft.jobbi.music.home
+          mkdir -p "$RUNNER_TEMP/HomePayload/Payload" "$GITHUB_WORKSPACE/mobile-ios"
+          cp -R "$APP" "$RUNNER_TEMP/HomePayload/Payload/JobbiMusic.app"
+          cd "$RUNNER_TEMP/HomePayload"
+          zip -qry "$GITHUB_WORKSPACE/mobile-ios/Jobbi-Home-Music-iOS-$version-UNSIGNED.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jobbi-home-ios-preview
+          path: mobile-ios/*.ipa
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jobbi-home-*-preview
+          merge-multiple: true
+          path: mobile
+      - name: Publish checksummed, immutable preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd mobile
+          shopt -s nullglob
+          apks=(Jobbi-Home-Music-Android-*-PREVIEW.apk)
+          ipas=(Jobbi-Home-Music-iOS-*-UNSIGNED.ipa)
+          test "${#apks[@]}" -eq 1
+          test "${#ipas[@]}" -eq 1
+          sha256sum "$apks" "$ipas" > SHA256SUMS.txt
+          tag="home-mobile-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" "$apks" "$ipas" SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Jobbi Home mobile preview $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            --notes "Built from $GITHUB_SHA. Android: debug-signed preview, not production-signed; reinstall may be necessary if the debug key changes. iOS: unsigned device IPA, requires personal signing and provisioning. Enter your own Jobbi Home HTTPS music server, not a shared default. SHA-256 checksums included."
