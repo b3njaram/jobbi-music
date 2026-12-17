@@ -2,6 +2,8 @@ import express from 'express';
 import crypto from 'node:crypto';
 import {socialQuery,withSocialTransaction,ensureSocialProfile,normalUsername} from './social-db.js';
 
+import {blendWeek,blendTitle,weeklyBlend} from './weekly-blends.js';
+
 export class SocialError extends Error {
   constructor(message,status=400){super(message);this.status=status;}
 }
@@ -93,6 +95,35 @@ function respond(handler){
     }
   };
 }
+export async function syncSocialDirectory(user,subsonic){
+  const data=await subsonic(user,'getUsers');
+  const accounts=data.users?.user;
+  if(!Array.isArray(accounts))throw new Error('Navidrome account directory unavailable');
+  await withSocialTransaction(async client=>{
+    await client.query('SELECT pg_advisory_xact_lock(90280644)');
+    await client.query('DELETE FROM social_navidrome_accounts');
+    for(const account of accounts){
+      const name=key(account.username);
+      if(!name)continue;
+      await client.query('INSERT INTO social_profiles(username,display_name) VALUES($1,$2) ON CONFLICT(username) DO NOTHING',[name,short(account.username,80)]);
+      await client.query('INSERT INTO social_navidrome_accounts(username) VALUES($1) ON CONFLICT DO NOTHING',[name]);
+    }
+    await client.query('INSERT INTO social_directory_state(singleton,synced_at) VALUES(true,now()) ON CONFLICT(singleton) DO UPDATE SET synced_at=now()');
+  });
+}
+export async function updateSharedFavorite(user,subsonic,id,starred){
+  const name=key(user.username);if(!name)return;
+  const prefs=await socialQuery('SELECT blend_opt_in FROM social_profiles WHERE username=$1',[name]);
+  if(!prefs.rows[0]?.blend_opt_in)return;
+  const t=starred?cleanTrack((await subsonic(user,'getSong',{id})).song):null;
+  await withSocialTransaction(async client=>{
+    const locked=await client.query('SELECT blend_opt_in FROM social_profiles WHERE username=$1 FOR UPDATE',[name]);
+    if(!locked.rows[0]?.blend_opt_in)return;
+    if(!starred){await client.query('DELETE FROM social_blend_picks WHERE username=$1 AND track_id=$2',[name,id]);return}
+    await client.query(`INSERT INTO social_blend_picks(username,track_id,title,artist,album,cover_art,duration)
+      VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(username,track_id) DO NOTHING`,[name,t.id,t.title,t.artist,t.album,t.coverArt,t.duration]);
+  });
+}
 export function createSocialRouter({mustAuth,subsonic}){
   const r=express.Router();
   r.use(mustAuth);
@@ -136,12 +167,13 @@ export function createSocialRouter({mustAuth,subsonic}){
   }));
   r.get('/people',respond(async(req,res)=>{
     const q=short(req.query.q,60).trim().toLowerCase();
-    if(q.length<2)return res.json({users:[]});
+    const offset=Math.max(0,Math.min(100000,Number.parseInt(req.query.offset,10)||0));
     const data=await socialQuery(`SELECT username,display_name,avatar_mime IS NOT NULL AS has_avatar
       FROM social_profiles WHERE discoverable=TRUE AND username<>$1
-      AND (username ILIKE $2 OR display_name ILIKE $2) ORDER BY username LIMIT 25`,
-      [req.socialName,'%'+q.replace(/[%_\\]/g,'\\$&')+'%']);
-    res.json({users:data.rows});
+      AND (NOT EXISTS(SELECT 1 FROM social_directory_state) OR EXISTS(SELECT 1 FROM social_navidrome_accounts n WHERE n.username=social_profiles.username))
+      AND (username ILIKE $2 OR display_name ILIKE $2) ORDER BY username LIMIT 101 OFFSET $3`,
+      [req.socialName,'%'+q.replace(/[%_\\]/g,'\\$&')+'%',offset]);
+    res.json({users:data.rows.slice(0,100),nextOffset:data.rows.length>100?offset+100:null});
   }));
   r.get('/profiles/:username',respond(async(req,res)=>{
     const target=key(req.params.username),viewer=req.socialName;
@@ -232,11 +264,12 @@ export function createSocialRouter({mustAuth,subsonic}){
     if(!other||other===me)fail(400,'Invalid friend');
     const [a,b]=ordered(me,other);
     await withSocialTransaction(async client=>{
-      // Blends contain both users' expressly contributed favorite-track metadata.
+      await client.query('SELECT pg_advisory_xact_lock(90280645)');
+      // Blends contain expressly contributed favorite-track metadata.
       // Unfriending destroys shared blends rather than leaving stale private picks.
       await client.query(`DELETE FROM social_playlists p WHERE p.kind='blend' AND
-        ((p.owner=$1 AND EXISTS(SELECT 1 FROM social_members m WHERE m.playlist_id=p.id AND m.username=$2))
-          OR (p.owner=$2 AND EXISTS(SELECT 1 FROM social_members m WHERE m.playlist_id=p.id AND m.username=$1)))`,[me,other]);
+        (p.owner=$1 OR EXISTS(SELECT 1 FROM social_members m WHERE m.playlist_id=p.id AND m.username=$1))
+        AND (p.owner=$2 OR EXISTS(SELECT 1 FROM social_members m WHERE m.playlist_id=p.id AND m.username=$2))`,[me,other]);
       await client.query('DELETE FROM social_friends WHERE a=$1 AND b=$2',[a,b]);
       await client.query(`DELETE FROM social_members m USING social_playlists p
         WHERE m.playlist_id=p.id
@@ -285,7 +318,8 @@ export function createSocialRouter({mustAuth,subsonic}){
     res.status(201).json({id:newId,imported:songs.length,note:'Social playlist is a separate copy; edits do not change the original Navidrome playlist.'});
   }));
   r.get('/playlists/:id',respond(async(req,res)=>{
-    const p=await loadPlaylist(req.params.id,req.socialName);
+    let p=await loadPlaylist(req.params.id,req.socialName);
+    if(p.kind==='blend'){await withSocialTransaction(client=>refreshBlend(client,p.id));p=await loadPlaylist(p.id,req.socialName)}
     const [tracks,members,pending]=await Promise.all([
       socialQuery(`SELECT id::text AS id,track_id,title,artist,album,cover_art AS "coverArt",duration,added_by,added_at
         FROM social_tracks WHERE playlist_id=$1 ORDER BY id LIMIT 1000`,[p.id]),
@@ -401,21 +435,21 @@ export function createSocialRouter({mustAuth,subsonic}){
   }));
   r.post('/blend/picks',respond(async(req,res)=>{
     const result=await subsonic(req.user,'getStarred2');
-    const songs=(result.starred2?.song||[]).slice(0,100).map(s=>({...s,addedBy:req.socialName}));
+    const songs=(result.starred2?.song||[]).slice(0,5000).map(cleanTrack);
     await withSocialTransaction(async client=>{
+      await client.query('SELECT username FROM social_profiles WHERE username=$1 FOR UPDATE',[req.socialName]);
       await client.query('DELETE FROM social_blend_picks WHERE username=$1',[req.socialName]);
-      for(const song of songs){
-        const t=cleanTrack(song);
-        await client.query(`INSERT INTO social_blend_picks(username,track_id,title,artist,album,cover_art,duration)
-          VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(username,track_id) DO NOTHING`,
-          [req.socialName,t.id,t.title,t.artist,t.album,t.coverArt,t.duration]);
-      }
+      await client.query(`INSERT INTO social_blend_picks(username,track_id,title,artist,album,cover_art,duration)
+        SELECT $1,t.id,t.title,t.artist,t.album,t."coverArt",t.duration
+        FROM jsonb_to_recordset($2::jsonb) AS t(id text,title text,artist text,album text,"coverArt" text,duration integer)
+        ON CONFLICT(username,track_id) DO NOTHING`,[req.socialName,JSON.stringify(songs)]);
       await client.query('UPDATE social_profiles SET blend_opt_in=true WHERE username=$1',[req.socialName]);
     });
     res.json({optedIn:true,contributed:songs.length,note:'Only the tracks you explicitly share here are used to build blends. Your full listening history stays private.'});
   }));
   r.delete('/blend/picks',respond(async(req,res)=>{
     await withSocialTransaction(async client=>{
+      await client.query('SELECT pg_advisory_xact_lock(90280645)');
       await client.query(`DELETE FROM social_playlists p WHERE p.kind='blend' AND
         (p.owner=$1 OR EXISTS(SELECT 1 FROM social_members m WHERE m.playlist_id=p.id AND m.username=$1))`,[req.socialName]);
       await client.query('DELETE FROM social_blend_picks WHERE username=$1',[req.socialName]);
@@ -423,45 +457,61 @@ export function createSocialRouter({mustAuth,subsonic}){
     });
     res.json({optedOut:true,blendsRemoved:true});
   }));
-  async function refillBlend(client,id,first,second){
-    const left=(await client.query('SELECT * FROM social_blend_picks WHERE username=$1 ORDER BY md5(track_id || $2) LIMIT 60',[first,id])).rows;
-    const right=(await client.query('SELECT * FROM social_blend_picks WHERE username=$1 ORDER BY md5(track_id || $2) LIMIT 60',[second,id])).rows;
-    if(!left.length||!right.length)fail(409,'Both friends must share at least one favorite track to make a blend');
-    const ordered=[],seen=new Set();
-    for(let i=0;i<60&&ordered.length<60;i++){
-      for(const t of [left[i],right[i]]){
-        if(t&&!seen.has(t.track_id)){seen.add(t.track_id);ordered.push({...t,id:t.track_id,addedBy:t.username});}
-      }
+  async function validateGroup(client,names){
+    const prefs=await client.query('SELECT username,display_name,blend_opt_in FROM social_profiles WHERE username=ANY($1) ORDER BY username FOR UPDATE',[names]);
+    if(prefs.rows.length!==names.length||prefs.rows.some(p=>!p.blend_opt_in))fail(409,'Every participant must opt in to sharing favorites.');
+    for(let i=0;i<names.length;i++)for(let j=i+1;j<names.length;j++){
+      const pair=ordered(names[i],names[j]);
+      const found=await client.query('SELECT 1 FROM social_friends WHERE a=$1 AND b=$2',pair);
+      if(!found.rowCount)fail(403,'All blend participants must be accepted friends with one another.');
     }
+    return prefs.rows;
+  }
+  async function refreshBlend(client,id){
+    await client.query('SELECT pg_advisory_xact_lock(90280645)');
+    const row=(await client.query('SELECT * FROM social_playlists WHERE id=$1 FOR UPDATE',[id])).rows[0];
+    if(!row||row.kind!=='blend')fail(404,'Blend not found');
+    const members=(await client.query('SELECT username FROM social_members WHERE playlist_id=$1 ORDER BY username',[id])).rows;
+    const names=[row.owner,...members.map(m=>m.username)];
+    await validateGroup(client,names);
+    const week=blendWeek();
+    if(Number(row.blend_week)===week&&row.blend_week!==null){
+      return (await client.query('SELECT COUNT(*)::int AS count FROM social_tracks WHERE playlist_id=$1',[id])).rows[0].count;
+    }
+    const picks=Object.fromEntries(names.map(name=>[name,[]]));
+    const result=await client.query('SELECT * FROM social_blend_picks WHERE username=ANY($1) ORDER BY username,track_id',[names]);
+    for(const track of result.rows)picks[track.username].push(track);
+    const tracks=weeklyBlend(picks,week,40);
     await client.query('DELETE FROM social_tracks WHERE playlist_id=$1',[id]);
-    await addTracks(client,id,ordered,{max:120});
-    return ordered.length;
+    await addTracks(client,id,tracks,{max:40});
+    await client.query('UPDATE social_playlists SET blend_week=$2 WHERE id=$1',[id,week]);
+    return tracks.length;
   }
   r.post('/blends',respond(async(req,res)=>{
-    const other=key(req.body?.username),me=req.socialName;
-    if(!other||other===me||!await friends(me,other))fail(403,'Create blends only with accepted friends');
-    const x=await socialQuery('SELECT username,blend_opt_in FROM social_profiles WHERE username=ANY($1)',[[me,other]]);
-    if(x.rows.length!==2||x.rows.some(z=>!z.blend_opt_in))fail(409,'Both friends must opt in by sharing their favorite tracks first');
-    const id=crypto.randomUUID();
-    const count=await withSocialTransaction(async client=>{
-      await client.query(`INSERT INTO social_playlists(id,owner,title,description,visibility,kind)
-        VALUES($1,$2,$3,$4,'private','blend')`,
-        [id,me,short('Blend · '+me+' + '+other,100),'A private mix of favorites, shared by both friends']);
-      await client.query('INSERT INTO social_members(playlist_id,username,can_edit) VALUES($1,$2,false)',[id,other]);
-      return refillBlend(client,id,me,other);
+    const me=req.socialName;
+    const input=Array.isArray(req.body?.usernames)?req.body.usernames:[req.body?.username];
+    if(input.length<1||input.length>9||input.some(x=>!key(x)||key(x)===me))fail(400,'Choose 1–9 friends.');
+    const names=[me,...new Set(input.map(key))];
+    const group=crypto.createHash('sha256').update(JSON.stringify([...names].sort())).digest('hex');
+    const output=await withSocialTransaction(async client=>{
+      await client.query('SELECT pg_advisory_xact_lock(90280645)');
+      const prefs=await validateGroup(client,names);
+      let id=(await client.query('SELECT id FROM social_playlists WHERE blend_key=$1',[group])).rows[0]?.id;
+      if(!id){
+        id=crypto.randomUUID();
+        const display=names.map(name=>prefs.find(p=>p.username===name).display_name);
+        await client.query(`INSERT INTO social_playlists(id,owner,title,description,visibility,kind,blend_key)
+          VALUES($1,$2,$3,$4,'private','blend',$5)`,[id,me,blendTitle(display),'Weekly balanced mix of shared Favorites.',group]);
+        for(const name of names.slice(1))await client.query('INSERT INTO social_members(playlist_id,username,can_edit) VALUES($1,$2,false)',[id,name]);
+      }
+      return {id,count:await refreshBlend(client,id)};
     });
-    res.status(201).json({id,count});
+    res.status(201).json(output);
   }));
   r.post('/blends/:id/refresh',respond(async(req,res)=>{
     const p=await loadPlaylist(req.params.id,req.socialName);
     if(p.kind!=='blend')fail(400,'Not a blend');
-    const members=await socialQuery('SELECT username FROM social_members WHERE playlist_id=$1',[p.id]);
-    const friend=members.rows[0]?.username;
-    if(!friend||!(p.owner===req.socialName||friend===req.socialName))fail(403,'Not a blend participant');
-    if(!await friends(p.owner,friend))fail(403,'Blend participants are no longer friends');
-    const prefs=await socialQuery('SELECT username,blend_opt_in FROM social_profiles WHERE username=ANY($1)',[[p.owner,friend]]);
-    if(prefs.rows.length!==2||prefs.rows.some(z=>!z.blend_opt_in))fail(403,'Both people must opt into blending');
-    const count=await withSocialTransaction(client=>refillBlend(client,p.id,p.owner,friend));
+    const count=await withSocialTransaction(client=>refreshBlend(client,p.id));
     res.json({updated:true,count});
   }));
   return r;

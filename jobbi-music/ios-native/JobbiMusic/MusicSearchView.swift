@@ -47,6 +47,15 @@ struct MusicSearchView: View {
                         }
                     }
                 }
+                if !(result.artist ?? []).isEmpty {
+                    Section("Artists") {
+                        ForEach(result.artist ?? []) { artist in
+                            NavigationLink { MusicArtistDetailView(id: artist.id) } label: {
+                                HStack { CoverArt(art: artist.coverArt, size: 48, cornerRadius: 24); Text(artist.name) }
+                            }
+                        }
+                    }
+                }
                 if !(result.song ?? []).isEmpty {
                     Section("Songs") {
                         ForEach(Array((result.song ?? []).enumerated()), id: \.element.id) { index, song in
@@ -172,7 +181,7 @@ struct MusicSearchView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(MusicAppearance.canvas)
+        .background { MusicGlassBackground() }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $term, placement: .navigationBarDrawer(displayMode: .always),
@@ -261,7 +270,7 @@ struct MusicSearchView: View {
         if mode == 0 {
             do {
                 result = try await api.get("/api/search?q=" + JobbiAPI.encode(query))
-                if (result.song ?? []).isEmpty && (result.album ?? []).isEmpty {
+                if (result.song ?? []).isEmpty && (result.album ?? []).isEmpty && (result.artist ?? []).isEmpty {
                     status = "Not found in your Navidrome library. Try Find New Music."
                 }
             } catch { status = error.localizedDescription }

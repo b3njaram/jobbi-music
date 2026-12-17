@@ -28,6 +28,8 @@ struct RemovalImpact: Decodable {
     let warning: String?
     let ticket: String
     let confirmation: String
+    var downloadedBy: String? = nil
+    var attributionStatus: String? = nil
 }
 
 struct QuarantineReceipt: Decodable {
@@ -78,6 +80,10 @@ struct ServerRemovalView: View {
                 } else if loading {
                     ProgressView("Checking all accessible playlists…")
                 } else if let impact {
+                    Section("Recording provenance") {
+                        LabeledContent("Downloaded by", value: impact.downloadedBy ?? "Unknown · not verified")
+                        if impact.downloadedBy == nil { Text("Legacy files or imports without a verified matching download record cannot be reliably attributed.").font(.footnote).foregroundStyle(.secondary) }
+                    }
                     Section("Playlist references (\(impact.referenceCount ?? impact.references.count))") {
                         if impact.references.isEmpty {
                             Text("No accessible references were found.")

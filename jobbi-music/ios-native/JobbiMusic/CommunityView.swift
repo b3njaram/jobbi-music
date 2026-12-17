@@ -2,6 +2,7 @@ import SwiftUI
 
 private struct PeopleResponse: Decodable {
     let users: [SocialPerson]?
+    var nextOffset: Int? = nil
 }
 
 struct CommunityView: View {
@@ -13,6 +14,7 @@ struct CommunityView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var showingSharedCreate = false
+    @State private var showingBlend = false
 
     var body: some View {
         List {
@@ -35,7 +37,12 @@ struct CommunityView: View {
                         Button("Find", systemImage: "magnifyingglass") {
                             Task { await findPeople() }
                         }
-                        .disabled(query.trimmingCharacters(in: .whitespaces).count < 2)
+                        .disabled(busy)
+                    }
+                    if api.user?.admin == true {
+                        Button("Refresh Navidrome accounts") {
+                            Task { do { try await api.send("/api/social/directory/refresh", json: [:]); await findPeople() } catch { self.error = error.localizedDescription } }
+                        }
                     }
                     ForEach(people) { person in
                         NavigationLink {
@@ -64,6 +71,7 @@ struct CommunityView: View {
                 }
             } else if mode == 1 {
                 Section("Friends") {
+                    Button("Create group blend", systemImage: "person.3.fill") { showingBlend = true }.disabled((overview?.friends ?? []).isEmpty)
                     ForEach(overview?.friends ?? []) { person in
                         NavigationLink {
                             SocialProfileView(username: person.username)
@@ -147,7 +155,7 @@ struct CommunityView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(MusicAppearance.canvas)
+        .background { MusicGlassBackground() }
         .navigationTitle("Community")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -166,14 +174,14 @@ struct CommunityView: View {
             }
             .environmentObject(api)
         }
+        .sheet(isPresented: $showingBlend, onDismiss: { Task { await reload() } }) { BlendComposer(friends: overview?.friends ?? []) }
         .task { await reload() }
         .refreshable { await reload() }
     }
 
     private func personRow(_ person: SocialPerson) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.title2).foregroundStyle(MusicAppearance.violet)
+            SocialAvatar(username: person.username, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.displayName)
                 Text("@\(person.username)")
@@ -193,9 +201,16 @@ struct CommunityView: View {
 
     private func findPeople() async {
         do {
-            let response: PeopleResponse = try await api.get(
-                "/api/social/people?q=" + JobbiAPI.encode(query))
-            people = response.users ?? []
+            var all: [SocialPerson] = []
+            var offset: Int? = 0
+            let currentQuery = query
+            while let next = offset {
+                let response: PeopleResponse = try await api.get("/api/social/people?q=" + JobbiAPI.encode(currentQuery) + "&offset=" + String(next))
+                all += response.users ?? []
+                offset = response.nextOffset
+                if offset == next { break }
+            }
+            if query == currentQuery { people = all }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -205,6 +220,7 @@ struct CommunityView: View {
         do {
             overview = try await api.get("/api/social/home")
             error = nil
+            await findPeople()
         } catch { self.error = error.localizedDescription }
     }
 }
@@ -226,7 +242,15 @@ struct SocialPlaylistView: View {
             if let detail {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
+                        PlaylistMosaic(artworks: (detail.tracks ?? []).map { $0.song.coverArt }, size: 180)
                         Text(detail.playlist.title).font(.title.bold())
+                        if detail.playlist.kind == "blend" {
+                            Text("Rotates every Monday · \((detail.tracks ?? []).count) of 40 songs")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if (detail.tracks ?? []).count < 40 {
+                                Text("More distinct favorites are needed for an equal 40-song mix.").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
                         Text("@\(detail.playlist.owner ?? "unknown") · \(detail.playlist.visibility ?? "private")")
                             .font(.caption).foregroundStyle(.secondary)
                         Button {
@@ -235,7 +259,7 @@ struct SocialPlaylistView: View {
                         .buttonStyle(.borderedProminent)
                     }
                 }
-                if ownPlaylist {
+                if ownPlaylist && detail.playlist.kind != "blend" {
                     Section("Collaborators") {
                         Button {
                             showingInvite = true
@@ -260,7 +284,10 @@ struct SocialPlaylistView: View {
                 Section("Tracks") {
                     let tracks = (detail.tracks ?? []).map(\.song)
                     ForEach(Array(tracks.enumerated()), id: \.element.id) { index, song in
-                        SongRow(song: song, queue: tracks, index: index)
+                        HStack {
+                            SongRow(song: song, queue: tracks, index: index)
+                            if detail.playlist.kind == "blend", let username = detail.tracks?[index].added_by { SocialAvatar(username: username, size: 28) }
+                        }
                     }
                 }
             } else if let error {
@@ -270,6 +297,8 @@ struct SocialPlaylistView: View {
                 ProgressView("Loading shared playlist…")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background { MusicGlassBackground() }
         .navigationTitle("Shared Playlist")
         .sheet(isPresented: $showingInvite) {
             SharedPlaylistComposer(mode: .invite(id: id,
@@ -299,6 +328,8 @@ struct SocialProfileView: View {
     @State private var avatarRevision = 0
     @AppStorage("jobbi.profileAvatarRevision") private var sharedAvatarRevision = 0
     @State private var message: String?
+    @State private var showingBlend = false
+    @State private var confirmingUnfriend = false
     private var mine: Bool { username.lowercased() == api.user?.username.lowercased() }
 
     var body: some View {
@@ -335,6 +366,10 @@ struct SocialProfileView: View {
                             sharedAvatarRevision += 1
                             await load()
                         }
+                        Button(profile.blend_opt_in == true ? "Stop sharing favorites for blends" : "Share favorites for blends") {
+                            Task { do { try await api.send("/api/social/blend/picks", method: profile.blend_opt_in == true ? "DELETE" : "POST", json: [:]); await load() } catch { message = error.localizedDescription } }
+                        }
+                        Text("Only opted-in, accepted friends can see songs contributed to private blends. Turning sharing off removes your blends.").font(.footnote).foregroundStyle(.secondary)
                         Button("Save profile") {
                             Task {
                                 do {
@@ -350,14 +385,20 @@ struct SocialProfileView: View {
                     }
                 } else {
                     Section {
+                        if data?.isFriend == true {
+                            Button("Create blend", systemImage: "music.note.list") { showingBlend = true }
+                            Button("Remove friend", role: .destructive) { confirmingUnfriend = true }
+                        } else {
                         Button("Send friend request") {
                             Task {
                                 do {
                                     try await api.send("/api/social/friends/request",
                                         json: ["username": username])
                                     message = "Friend request sent."
+                                    await load()
                                 } catch { message = error.localizedDescription }
                             }
+                        }
                         }
                     }
                 }
@@ -372,7 +413,17 @@ struct SocialProfileView: View {
                 ProgressView("Loading profile…")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background { MusicGlassBackground() }
         .navigationTitle(mine ? "My Profile" : "@\(username)")
+        .sheet(isPresented: $showingBlend, onDismiss: { Task { await load() } }) {
+            BlendComposer(friends: data.map { [$0.profile] } ?? [], preselected: [username])
+        }
+        .confirmationDialog("Remove this friend?", isPresented: $confirmingUnfriend) {
+            Button("Remove friend", role: .destructive) {
+                Task { do { try await api.send("/api/social/friends/" + JobbiAPI.encode(username), method: "DELETE", json: [:]); await load() } catch { message = error.localizedDescription } }
+            }
+        } message: { Text("This also removes blends you share with this friend.") }
         .task { await load() }
         .alert("Community", isPresented: Binding(
             get: { message != nil }, set: { if !$0 { message = nil } }

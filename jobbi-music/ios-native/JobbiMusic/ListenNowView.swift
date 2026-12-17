@@ -81,7 +81,7 @@ struct ListenNowView: View {
             .padding(.top, 12)
             .padding(.bottom, 34)
         }
-        .background(MusicAppearance.canvas)
+        .background { MusicGlassBackground() }
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {

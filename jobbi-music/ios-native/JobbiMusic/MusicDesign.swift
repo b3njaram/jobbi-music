@@ -9,7 +9,7 @@ enum MusicAppearance {
     // iPhone-only palette: indigo navigation, turquoise discovery,
     // violet playlists, coral favorites, sky-blue weather and warm amber mixes.
     // Preserve system light/dark materials, legible typography, and album art.
-    static let accent = Color(red: 0.38, green: 0.33, blue: 0.92)
+    static var accent: Color { MusicTheme.color(UserDefaults.standard.string(forKey: "jobbi.themeAccent") ?? "6154EB") }
     static let violet = Color(red: 0.55, green: 0.36, blue: 0.88)
     static let teal = Color(red: 0.04, green: 0.67, blue: 0.64)
     static let sky = Color(red: 0.16, green: 0.57, blue: 0.92)
