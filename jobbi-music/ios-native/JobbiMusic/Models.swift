@@ -11,6 +11,8 @@ struct Song: Codable, Identifiable, Hashable {
     var suffix: String?
     var size: Int64?
     var playCount: Int?
+    var artistId: String? = nil
+    var downloadedByYou: Bool? = nil
 
     var displayAlbum: String { album ?? "Unknown album" }
     var durationSeconds: Double { duration ?? 0 }
@@ -63,6 +65,7 @@ struct HomeResponse: Decodable {
 struct SearchResponse: Decodable {
     let song: [Song]?
     let album: [MusicAlbum]?
+    var artist: [MusicDirectoryArtist]? = nil
 }
 
 struct StarredResponse: Decodable {
@@ -172,6 +175,7 @@ struct SocialPlaylist: Codable, Identifiable {
     var visibility: String?
     var description: String?
     var song_count: Int?
+    var kind: String? = nil
 }
 
 struct SocialOverview: Decodable {
@@ -187,6 +191,7 @@ struct SocialOverview: Decodable {
 struct SocialProfile: Decodable {
     let profile: SocialPerson
     let playlists: [SocialPlaylist]?
+    var isFriend: Bool? = nil
 }
 
 struct SocialPlaylistDetail: Decodable {
@@ -213,10 +218,12 @@ struct SocialTrack: Decodable, Identifiable {
     let artist: String?
     let album: String?
     let cover_art: String?
+    var coverArt: String? = nil
+    var added_by: String? = nil
     let duration: Double?
     var song: Song {
         Song(id: track_id, title: title, artist: artist ?? "Unknown artist",
-             album: album, coverArt: cover_art, albumId: nil,
+             album: album, coverArt: coverArt ?? cover_art, albumId: nil,
              duration: duration, suffix: nil, size: nil, playCount: nil)
     }
 }

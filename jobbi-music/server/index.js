@@ -11,7 +11,7 @@ import { nativeAccounts, NativeAdminError, validateNewAccount } from './admin-na
 import { subsonicProxy } from './navidrome-proxy.js';
 import { normalizeLyrics } from './lyrics-normalize.js';
 import { androidLatest } from './android-update.js';
-import { createSocialRouter } from './social-routes.js';
+import { createSocialRouter,syncSocialDirectory,updateSharedFavorite } from './social-routes.js';
 import { createMusicRequestsRouter } from './music-requests.js';
 import {createMusicImportRouter,checkStorageStats} from './music-import.js';
 import {createCollectionJobsRouter} from './collection-import-jobs.js';
@@ -21,6 +21,7 @@ import {searchInvidious,configuredInvidious,videoIdValid} from './invidious.js';
 import {createInvidiousImportRouter} from './invidious-import.js';
 import {countIndexedSongs,countAccountRows} from './admin-stats.js';
 import {socialQuery} from './social-db.js';
+import {resolveTrackDownloader,ownArtistContributions} from './track-provenance.js';
 import {collectRemovalImpact,makeRemovalTicket,verifyRemovalTicket,impactForClient} from './removal-impact.js';
 import {preparePlaylistRemoval,verifyPlaylistRemoval} from './playlist-removal.js';
 import {makeRecommendations,fetchListeningHistory,getCityWeather,recordListen,localHour} from './recommendations.js';
@@ -147,6 +148,7 @@ app.post('/api/login', route(async(req,res)=> {
   sessions.set(token,session);
   res.cookie(cookieName,token,cookieOptions);
   res.json({username:session.username,admin:session.admin,csrfToken:session.csrfToken});
+  if(admin)void syncSocialDirectory(user,subsonic).catch(()=>{});
 }));
 app.post('/api/logout', (req,res)=> {const token=cookies(req)[cookieName]; if(token)sessions.delete(token);res.clearCookie(cookieName,{path:'/',secure:SECURE_COOKIE,sameSite:'strict'});res.json({ok:true});});
 app.get('/api/session', (req,res)=>{const user=sess(req);res.json(user?{username:user.username,admin:user.admin,csrfToken:user.csrfToken}:null);});
@@ -205,6 +207,7 @@ app.get('/api/songs/:id/removal-impact',mustAuth,route(async(req,res)=>{
   let impact;
   try{impact=await inspectRemoval(req.user,req.params.id)}
   catch(e){return res.status(503).json({error:'Could not check playlist references. No audio was removed. '+String(e.message||'').slice(0,160)})}
+  try{Object.assign(impact,await resolveTrackDownloader({id:req.params.id,path:impact.path,query:socialQuery,downloader:DOWNLOADER,workerUrl:INVIDIOUS_WORKER_URL,workerSecret:INVIDIOUS_WORKER_SECRET}))}catch{impact.attributionStatus='unverified'}
   res.json(impactForClient(impact,makeRemovalTicket({
     username:req.user.username,id:req.params.id,signature:impact.signature
   },removalSigningKey)));
@@ -304,7 +307,9 @@ app.get('/api/artists/:id',mustAuth,route(async(req,res)=>{
   const d=await subsonic(req.user,'getArtist',{id:req.params.id});
   const artist=d.artist;
   if(!artist)return res.status(404).json({error:'Artist not found'});
-  const albums=(artist.album||[]).slice(0,18);
+  const all=artist.album||[];
+  const offset=Math.max(0,Math.min(all.length,Number.parseInt(req.query.offset,10)||0));
+  const albums=all.slice(offset,offset+12);
   const groups=[];
   // Get real Navidrome album tracks rather than approximate search results.
   for(let i=0;i<albums.length;i+=6){
@@ -313,15 +318,19 @@ app.get('/api/artists/:id',mustAuth,route(async(req,res)=>{
         const result=await subsonic(req.user,'getAlbum',{id:album.id});
         return (result.album?.song||[]).map(song=>({...song,albumId:song.albumId||album.id,
           artistId:song.artistId||artist.id}));
-      }catch{return []}
+      }catch{throw new Error('Artist album tracks unavailable; retry this page')}
     }));
     groups.push(...batch);
   }
-  res.json({...artist,song:groups.flat().slice(0,360)});
+  const tracks=groups.flat();
+  // Attribution failure never hides the artist's music or invents an owner.
+  let own=new Set();
+  try{own=await Promise.race([ownArtistContributions({songs:tracks,user:req.user,query:socialQuery,downloader:DOWNLOADER,workerUrl:INVIDIOUS_WORKER_URL,workerSecret:INVIDIOUS_WORKER_SECRET}),new Promise(resolve=>{const timer=setTimeout(()=>resolve(new Set()),2500);timer.unref()})])}catch{}
+  res.json({...artist,song:tracks.map(t=>({...t,...(own.has(t.id)?{downloadedByYou:true}:{})})),nextOffset:offset+albums.length<all.length?offset+albums.length:null});
 }));
 app.get('/api/playlists/:id',mustAuth,route(async(req,res)=>{const d=await subsonic(req.user,'getPlaylist',{id:req.params.id});res.json(d.playlist||null);}));
 app.get('/api/starred',mustAuth,route(async(req,res)=>{const d=await subsonic(req.user,'getStarred2');res.json(d.starred2||{});}));
-app.post('/api/star',mustAuth,route(async(req,res)=>{const {id,starred}=req.body ||{};if(!validId(id)||typeof starred!=='boolean')return res.status(400).json({error:'Invalid favorite request'});await subsonic(req.user,starred?'star':'unstar',{id});res.json({ok:true});}));
+app.post('/api/star',mustAuth,route(async(req,res)=>{const {id,starred}=req.body ||{};if(!validId(id)||typeof starred!=='boolean')return res.status(400).json({error:'Invalid favorite request'});await subsonic(req.user,starred?'star':'unstar',{id});try{await updateSharedFavorite(req.user,subsonic,id,starred)}catch{}res.json({ok:true});}));
 // Both the web and native Android players submit ONE completed-play event.
 // Navidrome remains the authoritative scrobble receiver. Jobbi additionally
 // records a minimal private event to support date-window recommendations.
@@ -729,6 +738,7 @@ app.post('/api/admin/accounts',mustAuth,mustAdmin,mustBeLimited,route(async(req,
     const payload=validateNewAccount(req.body);
     await nativeAccounts(NAVIDROME,req.user,{action:'create',payload:req.body});
     res.status(201).json({created:true,username:payload.userName,role:'listener'});
+    void syncSocialDirectory(req.user,subsonic).catch(()=>{});
   }catch(err){
     if(err instanceof NativeAdminError)return res.status([400,401,403,409].includes(err.status)?err.status:502).json({error:err.message});
     throw err;
@@ -744,10 +754,12 @@ app.delete('/api/admin/accounts/:id',mustAuth,mustAdmin,mustBeLimited,route(asyn
   if(target.isAdmin===true||target.userName===req.user.username)return res.status(403).json({error:'Administrative accounts cannot be deleted from this interface'});
   await nativeAccounts(NAVIDROME,req.user,{action:'delete',id:req.params.id});
   res.json({deleted:true});
+  void syncSocialDirectory(req.user,subsonic).catch(()=>{});
 }));
 
 // Social features reuse Navidrome's authenticated session but store sharing and
 // friendship relationships in an isolated, persistent private PostgreSQL database.
+app.post('/api/social/directory/refresh',mustAuth,mustAdmin,route(async(req,res)=>{await syncSocialDirectory(req.user,subsonic);res.json({ok:true});}));
 app.use('/api/social',createSocialRouter({mustAuth,subsonic}));
 app.use('/api/artwork',createArtworkRouter({mustAuth,subsonic}));
 app.use('/api/music-requests',createMusicRequestsRouter({mustAuth,mustAdmin,downloader:DOWNLOADER}));

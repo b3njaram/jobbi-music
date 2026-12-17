@@ -57,6 +57,13 @@ struct NowPlayingView: View {
     @State private var lyrics: LyricsResponse?
     @State private var lyricsLoading = false
     @State private var lyricsError: String?
+    @State private var lyricOffset = 0
+    @State private var staticLyrics = false
+    @State private var playlistAction: PlayerPlaylistAction?
+    @State private var removalSong: Song?
+    @State private var artistSong: Song?
+    @State private var albumSong: Song?
+    @AppStorage("jobbi.themeBackground") private var backgroundColor = "268F8A"
 
     var body: some View {
         NavigationStack {
@@ -79,6 +86,8 @@ struct NowPlayingView: View {
                                     loading: lyricsLoading,
                                     error: lyricsError,
                                     elapsed: player.elapsed,
+                                    offset: $lyricOffset,
+                                    staticLyrics: $staticLyrics,
                                     onSeek: player.seek
                                 )
                                 .transition(.opacity)
@@ -124,7 +133,7 @@ struct NowPlayingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
                     ZStack {
-                        Color(red: 0.19, green: 0.12, blue: 0.16)
+                        MusicTheme.color(backgroundColor).opacity(0.65)
                         if let art = player.active?.coverArt, !art.isEmpty {
                             CoverArt(
                                 art: art,
@@ -135,6 +144,7 @@ struct NowPlayingView: View {
                             .saturation(1.15)
                             .opacity(0.64)
                         }
+                        Rectangle().fill(.ultraThinMaterial).opacity(0.35)
                         LinearGradient(
                             colors: [
                                 Color.black.opacity(0.21),
@@ -150,9 +160,22 @@ struct NowPlayingView: View {
                 }
             }
             .task(id: player.active?.id) {
+                let settings = SongLyricsSettings.read(key: lyricKey)
+                lyricOffset = settings.offset
+                staticLyrics = settings.staticMode
                 if showingLyrics, let song = player.active {
                     await loadLyrics(for: song)
                 }
+            }
+            .onChange(of: lyricOffset) { _, _ in saveLyricsSettings() }
+            .onChange(of: staticLyrics) { _, _ in saveLyricsSettings() }
+            .sheet(item: $playlistAction) { action in PlayerPlaylistEditor(action: action) }
+            .sheet(item: $removalSong) { song in ServerRemovalView(song: song) }
+            .sheet(item: $artistSong) { song in
+                NavigationStack { SongArtistPage(song: song) }
+            }
+            .sheet(item: $albumSong) { song in
+                NavigationStack { SongAlbumPage(song: song) }
             }
             .navigationBarHidden(true)
             .preferredColorScheme(.dark)
@@ -237,6 +260,14 @@ struct NowPlayingView: View {
     }
 
 
+    private var lyricKey: String {
+        [api.server, api.user?.username ?? "offline", player.active?.id ?? ""].joined(separator: "|")
+    }
+    private func saveLyricsSettings() {
+        guard player.active != nil else { return }
+        SongLyricsSettings(offset: lyricOffset, staticMode: staticLyrics).save(key: lyricKey)
+    }
+
     /// A ZStack keeps the source label centered independent of the side buttons.
     private var topBar: some View {
         ZStack {
@@ -267,7 +298,12 @@ struct NowPlayingView: View {
                         Button {
                             Task { await library.toggleFavorite(song, api: api) }
                         } label: {
-                            Label("Toggle Favorite", systemImage: "heart")
+                            Label(library.favorites.contains(where: { $0.id == song.id }) ? "Remove from Favorites" : "Add to Favorites", systemImage: "heart")
+                        }
+                        if api.user != nil {
+                            Button { playlistAction = PlayerPlaylistAction(song: song, removing: false) } label: { Label("Add to Playlist", systemImage: "text.badge.plus") }
+                            Button { playlistAction = PlayerPlaylistAction(song: song, removing: true) } label: { Label("Remove from Playlist", systemImage: "text.badge.minus") }
+                            Button(role: .destructive) { removalSong = song } label: { Label("Remove from NAS", systemImage: "trash") }
                         }
                         Button {
                             player.playNext(song)
@@ -314,11 +350,16 @@ struct NowPlayingView: View {
                         .tracking(-0.45)
                         .lineLimit(1)
                         .minimumScaleFactor(0.78)
-                    Text(song.artist)
-                        .font(.title3)
-                        .foregroundStyle(.white.opacity(0.76))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    Menu {
+                        Button("Go to Artist", systemImage: "music.mic") { artistSong = song }
+                        Button("Go to Album", systemImage: "square.stack") { albumSong = song }
+                    } label: {
+                        Text(song.artist)
+                            .font(.title3)
+                            .foregroundStyle(.white.opacity(0.76))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }.disabled(api.user == nil)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -327,7 +368,7 @@ struct NowPlayingView: View {
                 } label: {
                     Image(systemName:
                           library.favorites.contains(where: { $0.id == song.id })
-                          ? "star.fill" : "star")
+                          ? "heart.fill" : "heart")
                         .font(.system(size: 23))
                         .foregroundStyle(.white.opacity(0.94))
                         .frame(width: 44, height: 48)
@@ -563,11 +604,13 @@ private struct LyricsPanel: View {
     let loading: Bool
     let error: String?
     let elapsed: Double
+    @Binding var offset: Int
+    @Binding var staticLyrics: Bool
     let onSeek: (Double) -> Void
 
     private var activeLine: Int? {
-        guard let lyrics, lyrics.synced else { return nil }
-        return LyricsResponse.activeLine(in: lyrics.lines, seconds: elapsed)
+        guard let lyrics, lyrics.synced, !staticLyrics else { return nil }
+        return LyricsResponse.activeLine(in: lyrics.lines, seconds: elapsed - Double(offset) / 2)
     }
 
     var body: some View {
@@ -584,18 +627,28 @@ private struct LyricsPanel: View {
             } else if let error {
                 lyricsMessage("Lyrics unavailable", detail: error)
             } else if let lyrics, lyrics.available && !lyrics.lines.isEmpty {
+                VStack(spacing: 4) {
+                    if lyrics.synced {
+                        HStack(spacing: 12) {
+                            Button { offset = max(-120, offset - 1) } label: { Image(systemName: "minus.circle") }.accessibilityLabel("Move lyrics earlier by half a second")
+                            Button { offset = 0 } label: { Text(String(format: "%+.1f s", Double(offset) / 2)).monospacedDigit() }.accessibilityLabel("Reset lyric timing")
+                            Button { offset = min(120, offset + 1) } label: { Image(systemName: "plus.circle") }.accessibilityLabel("Delay lyrics by half a second")
+                            Spacer()
+                            Button { staticLyrics.toggle() } label: { Label(staticLyrics ? "Static" : "Synced", systemImage: staticLyrics ? "text.alignleft" : "waveform") }
+                        }.font(.caption.weight(.medium)).buttonStyle(.plain).padding(10).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
+                    }
                 ScrollViewReader { proxy in
                     ScrollView(.vertical) {
                         LazyVStack(alignment: .leading, spacing: 25) {
                             ForEach(Array(lyrics.lines.enumerated()),
                                     id: \.offset) { index, line in
-                                let selected = !lyrics.synced ||
+                                let selected = staticLyrics || !lyrics.synced ||
                                     index == (activeLine ?? 0)
                                 Button {
-                                    guard lyrics.synced, let at = line.at else {
+                                    guard lyrics.synced, !staticLyrics, let at = line.at else {
                                         return
                                     }
-                                    onSeek(max(0, at / 1000))
+                                    onSeek(max(0, at / 1000 + Double(offset) / 2))
                                 } label: {
                                     Text(line.text.isEmpty ? "♪" : line.text)
                                         .font(.system(
@@ -620,7 +673,7 @@ private struct LyricsPanel: View {
                                         ? .isSelected : []
                                 )
                                 .accessibilityHint(
-                                    lyrics.synced && line.at != nil
+                                    lyrics.synced && !staticLyrics && line.at != nil
                                         ? "Double tap to jump to this lyric"
                                         : ""
                                 )
@@ -651,6 +704,7 @@ private struct LyricsPanel: View {
                             proxy.scrollTo(current, anchor: .center)
                         }
                     }
+                }
                 }
             } else {
                 lyricsMessage(

@@ -106,8 +106,7 @@ struct LibraryView: View {
                         CollectionView(kind: .playlist, id: playlist.id)
                     } label: {
                         HStack(spacing: 13) {
-                            MusicListArtwork(symbol: "music.note.list",
-                                             tint: MusicAppearance.violet, size: 56)
+                            PlaylistThumbnail(id: playlist.id, size: 56)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(playlist.name)
                                     .font(.body.weight(.medium))
@@ -157,8 +156,7 @@ struct LibraryView: View {
                         SocialPlaylistView(id: playlist.id)
                     } label: {
                         HStack(spacing: 13) {
-                            MusicListArtwork(symbol: "person.2.fill",
-                                             tint: MusicAppearance.teal, size: 56)
+                            SocialPlaylistThumbnail(id: playlist.id, size: 56)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(playlist.title)
                                     .font(.body.weight(.medium))
@@ -222,7 +220,7 @@ struct LibraryView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(MusicAppearance.canvas)
+        .background { MusicGlassBackground() }
         .navigationTitle("Library")
         .searchable(text: $playlistSearch,
                     placement: .navigationBarDrawer(displayMode: .always),
@@ -303,8 +301,10 @@ struct CollectionView: View {
             if let detail {
                 Section {
                     VStack(spacing: 15) {
-                        CoverArt(art: detail.tracks.first?.coverArt,
-                            size: 225, cornerRadius: 12, customPath: coverURL)
+                        Group {
+                            if kind == .playlist { PlaylistMosaic(artworks: detail.tracks.map(\.coverArt), size: 225, customPath: coverURL) }
+                            else { CoverArt(art: detail.tracks.first?.coverArt, size: 225, cornerRadius: 12, customPath: coverURL) }
+                        }
                             .shadow(color: .black.opacity(0.16), radius: 12, y: 7)
                             .padding(.top, 13)
                         VStack(spacing: 5) {
@@ -425,7 +425,7 @@ struct CollectionView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(MusicAppearance.canvas)
+        .background { MusicGlassBackground() }
         .navigationTitle(detail?.title ?? "Collection")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: id) { await reload() }
@@ -580,7 +580,7 @@ struct FavoritesView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(MusicAppearance.canvas)
+        .background { MusicGlassBackground() }
         .navigationTitle("Favorite Songs")
     }
 }
@@ -603,7 +603,7 @@ struct OfflineView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(MusicAppearance.canvas)
+        .background { MusicGlassBackground() }
         .navigationTitle("Downloaded")
     }
 }

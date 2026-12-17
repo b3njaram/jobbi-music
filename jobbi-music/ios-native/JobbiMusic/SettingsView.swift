@@ -49,6 +49,11 @@ struct SettingsView: View {
             } header: {
                 Text("Playback")
             }
+            Section("Personalization") {
+                NavigationLink { MusicCustomizationView() } label: {
+                    Label("Appearance & Tabs", systemImage: "paintpalette")
+                }
+            }
             Section("Your iPhone") {
                 LabeledContent("Downloaded tracks", value: "\(offline.songs.count)")
                 if !offline.batchLabel.isEmpty {
@@ -92,6 +97,8 @@ struct SettingsView: View {
                 LabeledContent("Design", value: "SwiftUI · Liquid Glass")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background { MusicGlassBackground() }
         .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.large)
         .confirmationDialog("Sign out of Jobbi Music?", isPresented: $signingOut) {

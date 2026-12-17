@@ -15,7 +15,7 @@ struct MusicPlaylistDirectory: View {
                     CollectionView(kind: .playlist, id: playlist.id)
                 } label: {
                     HStack(spacing: 12) {
-                        MusicListArtwork(symbol: "music.note.list")
+                        PlaylistThumbnail(id: playlist.id, size: 54)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(playlist.name)
                                 .font(.body.weight(.medium))
@@ -37,6 +37,8 @@ struct MusicPlaylistDirectory: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background { MusicGlassBackground() }
         .navigationTitle("Playlists")
         .searchable(text: $query, prompt: "Find a playlist")
         .confirmationDialog("Remove offline playlist downloads?",
@@ -80,6 +82,8 @@ struct MusicAlbumDirectory: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background { MusicGlassBackground() }
         .navigationTitle("Albums")
         .searchable(text: $query, prompt: "Albums and artists")
     }
@@ -97,7 +101,8 @@ struct MusicDirectoryArtistDetail: Decodable {
     let id: String
     let name: String
     let album: [MusicAlbum]?
-    let song: [Song]?
+    var song: [Song]?
+    var nextOffset: Int? = nil
 }
 
 struct MusicArtistDirectory: View {
@@ -126,6 +131,8 @@ struct MusicArtistDirectory: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background { MusicGlassBackground() }
         .navigationTitle("Artists")
         .searchable(text: $query, prompt: "Find an artist")
         .task {
@@ -144,8 +151,12 @@ struct MusicArtistDirectory: View {
 struct MusicArtistDetailView: View {
     @EnvironmentObject private var api: JobbiAPI
     @EnvironmentObject private var player: MusicPlayer
+    @EnvironmentObject private var library: MusicLibrary
+    @EnvironmentObject private var offline: OfflineLibrary
     let id: String
     @State private var detail: MusicDirectoryArtistDetail?
+    @State private var playlistSongs: Set<String> = []
+    @State private var loadingMore = false
     @State private var error: String?
 
     var body: some View {
@@ -184,10 +195,17 @@ struct MusicArtistDetailView: View {
                 if !(detail.song ?? []).isEmpty {
                     Section("Songs") {
                         ForEach(Array((detail.song ?? []).enumerated()), id: \.offset) { index, song in
-                            SongRow(song: song, queue: detail.song ?? [], index: index)
+                            VStack(alignment: .leading, spacing: 3) {
+                                SongRow(song: song, queue: detail.song ?? [], index: index)
+                                if playlistSongs.contains(song.id) { Label("In your playlists", systemImage: "music.note.list").font(.caption2).foregroundStyle(.secondary) }
+                                if song.downloadedByYou == true { Label("Added to NAS by you", systemImage: "externaldrive.badge.plus").font(.caption2).foregroundStyle(.secondary) }
+                            }
                         }
                     }
                 }
+                if loadingMore { ProgressView("Loading more albums…") }
+                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+                if detail.nextOffset != nil && !loadingMore { Button("Load remaining songs") { Task { await loadRemaining() } } }
             } else if let error {
                 ContentUnavailableView("Artist unavailable", systemImage: "music.mic",
                     description: Text(error))
@@ -196,13 +214,32 @@ struct MusicArtistDetailView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background { MusicGlassBackground() }
         .navigationTitle(detail?.name ?? "Artist")
         .task(id: id) {
             do {
                 detail = try await api.get("/api/artists/" + JobbiAPI.encode(id))
+                await loadRemaining()
+                for playlist in library.playlists where playlist.owner == nil || playlist.owner == api.user?.username {
+                    if let collection: CollectionDetail = try? await api.get("/api/playlists/" + JobbiAPI.encode(playlist.id)) { playlistSongs.formUnion(collection.tracks.map(\.id)) }
+                }
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+    }
+    private func loadRemaining() async {
+        loadingMore = true; defer { loadingMore = false }
+        error = nil
+        while let offset = detail?.nextOffset {
+            do {
+                let next: MusicDirectoryArtistDetail = try await api.get("/api/artists/" + JobbiAPI.encode(id) + "?offset=" + String(offset))
+                var seen = Set((detail?.song ?? []).map(\.id))
+                detail?.song = (detail?.song ?? []) + (next.song ?? []).filter { seen.insert($0.id).inserted }
+                detail?.nextOffset = next.nextOffset
+                if offset == next.nextOffset { break }
+            } catch { self.error = error.localizedDescription; break }
         }
     }
 }

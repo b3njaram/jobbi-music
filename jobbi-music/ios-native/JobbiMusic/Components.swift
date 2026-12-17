@@ -41,6 +41,8 @@ struct SongRow: View {
     @State private var showPlaylists = false
     @State private var confirmRemoveFromPlaylist = false
     @State private var showServerRemoval = false
+    @State private var showArtist = false
+    @State private var showAlbumPage = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -66,7 +68,15 @@ struct SongRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Play \(song.title) by \(song.artist)")
+            if library.favorites.contains(where: { $0.id == song.id }) {
+                Image(systemName: "heart.fill").foregroundStyle(MusicAppearance.coral).accessibilityLabel("Favorited")
+            }
+            if offline.localURL(for: song) != nil {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(MusicAppearance.teal).accessibilityLabel("Downloaded to iPhone")
+            }
             Menu {
+                Button("Go to artist", systemImage: "music.mic") { showArtist = true }
+                Button("Go to album", systemImage: "square.stack") { showAlbumPage = true }
                 Button { player.playNext(song) } label: {
                     Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
                 }
@@ -125,6 +135,8 @@ struct SongRow: View {
         } message: {
             Text("This only removes the playlist entry. The recording remains on the NAS and in other playlists.")
         }
+        .sheet(isPresented: $showArtist) { NavigationStack { SongArtistPage(song: song) } }
+        .sheet(isPresented: $showAlbumPage) { NavigationStack { SongAlbumPage(song: song) } }
         .sheet(isPresented: $showServerRemoval) {
             ServerRemovalView(song: song, onRemoved: onServerRemoved)
                 .presentationDragIndicator(.visible)

@@ -35,7 +35,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
           APP="$RUNNER_TEMP/JobbiDeviceBuild/Build/Products/Release-iphoneos/JobbiMusic.app"
           test -s "$APP/JobbiMusic"
-          plutil -extract CFBundleShortVersionString raw -o - "$APP/Info.plist"
+          VERSION="$(plutil -extract CFBundleShortVersionString raw -o - "$APP/Info.plist")"
+          echo "IPA_VERSION=$VERSION" >> "$GITHUB_ENV"
           plutil -extract UIBackgroundModes json -o - "$APP/Info.plist" | grep -F '"audio"'
           # Fail the IPA build if AppIcon was omitted from the compiled payload.
           test -s "$APP/Assets.car"
@@ -45,11 +46,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/JobbiPayload/Payload"
           cp -R "$APP" "$RUNNER_TEMP/JobbiPayload/Payload/JobbiMusic.app"
           cd "$RUNNER_TEMP/JobbiPayload"
-          zip -qry "$GITHUB_WORKSPACE/JobbiMusic-iOS-1.2.1-UNSIGNED.ipa" Payload
+          zip -qry "$GITHUB_WORKSPACE/JobbiMusic-iOS-$VERSION-UNSIGNED.ipa" Payload
       - name: Upload genuine device IPA (unsigned; Apple provisioning required)
         uses: actions/upload-artifact@v4
         with:
-          name: JobbiMusic-iOS-1.2.1-UNSIGNED-NOT-INSTALLABLE
-          path: JobbiMusic-iOS-1.2.1-UNSIGNED.ipa
+          name: JobbiMusic-iOS-${{ env.IPA_VERSION }}-UNSIGNED-NOT-INSTALLABLE
+          path: JobbiMusic-iOS-${{ env.IPA_VERSION }}-UNSIGNED.ipa
           retention-days: 30
           if-no-files-found: error

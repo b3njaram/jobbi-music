@@ -27,6 +27,11 @@ final class MusicPlayer: ObservableObject {
     private var recoveringOriginal = false
     private weak var api: JobbiAPI?
     private weak var offline: OfflineLibrary?
+    private weak var library: MusicLibrary?
+    private var audioSessionConfigured = false
+    private var favoriteObserver: AnyCancellable?
+    private var audioObservers: [NSObjectProtocol] = []
+    private var resumeAfterInterruption = false
     private var realListenSeconds: Double = 0
     private var lastTime: Date?
     private var submittedListen = false
@@ -109,7 +114,43 @@ final class MusicPlayer: ObservableObject {
                 guard let endedItem = notification.object as? AVPlayerItem else { return }
                 Task { @MainActor [weak self] in self?.finished(item: endedItem) }
             }
+        // Use the audio-session AirPlay route, not AVPlayer's external video
+        // playback (which may hand a cookie-authenticated HTTP URL to the receiver).
+        avPlayer.allowsExternalPlayback = false
+        audioObservers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            Task { @MainActor [weak self] in
+                guard let self, let raw, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+                if type == .began {
+                    self.resumeAfterInterruption = self.playing
+                    self.pause()
+                } else if self.resumeAfterInterruption {
+                    self.resumeAfterInterruption = false
+                    if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) { self.resume() }
+                }
+            }
+        })
+        audioObservers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            Task { @MainActor [weak self] in
+                if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                    self?.pause()
+                }
+            }
+        })
         let center = MPRemoteCommandCenter.shared()
+        center.likeCommand.isEnabled = false
+        center.likeCommand.localizedTitle = "Favorite"
+        center.likeCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let song = self.active, let library = self.library,
+                      let api = self.api, api.user != nil else { return }
+                await library.toggleFavorite(song, api: api)
+                self.refreshNowPlaying()
+            }
+            return .success
+        }
         center.playCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in self?.resume() }
             return .success
@@ -135,9 +176,24 @@ final class MusicPlayer: ObservableObject {
         }
     }
 
-    func configure(api: JobbiAPI, offline: OfflineLibrary) {
+    func configure(api: JobbiAPI, offline: OfflineLibrary, library: MusicLibrary? = nil) {
         self.api = api
         self.offline = offline
+        if let library, self.library !== library {
+            self.library = library
+            favoriteObserver = library.$favorites.sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.refreshNowPlaying() }
+            }
+        }
+    }
+
+    private func activateAudioSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        if !audioSessionConfigured {
+            try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
+            audioSessionConfigured = true
+        }
+        try session.setActive(true)
     }
 
     func play(_ songs: [Song], from position: Int = 0) {
@@ -190,8 +246,7 @@ final class MusicPlayer: ObservableObject {
             asset = AVURLAsset(url: remote, options: [AVURLAssetHTTPCookiesKey: cookies])
         }
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
+            try activateAudioSession()
             avPlayer.replaceCurrentItem(with: AVPlayerItem(asset: asset))
             avPlayer.play()
             playing = true
@@ -213,6 +268,7 @@ final class MusicPlayer: ObservableObject {
 
     func resume() {
         guard active != nil, !recoveringOriginal else { return }
+        do { try activateAudioSession() } catch { reportPlaybackIssue(error.localizedDescription); return }
         avPlayer.play()
         playing = true
         lastTime = Date()
@@ -466,6 +522,10 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func refreshNowPlaying() {
+        let like = MPRemoteCommandCenter.shared().likeCommand
+        like.isEnabled = active != nil && api?.user != nil && library != nil
+        like.isActive = active.map { song in library?.favorites.contains(where: { $0.id == song.id }) == true } ?? false
+        like.localizedTitle = like.isActive ? "Remove Favorite" : "Favorite"
         guard let active else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return

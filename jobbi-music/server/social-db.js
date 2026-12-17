@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS social_playlists (
   CHECK(kind <> 'blend' OR visibility = 'private')
 );
 ALTER TABLE social_playlists ADD COLUMN IF NOT EXISTS source_navidrome_id TEXT;
+ALTER TABLE social_playlists ADD COLUMN IF NOT EXISTS blend_week BIGINT;
+ALTER TABLE social_playlists ADD COLUMN IF NOT EXISTS blend_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS social_blend_group_uniq ON social_playlists(blend_key) WHERE blend_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS social_navidrome_accounts (
+ username TEXT PRIMARY KEY REFERENCES social_profiles(username) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS social_directory_state (singleton BOOLEAN PRIMARY KEY CHECK(singleton), synced_at TIMESTAMPTZ NOT NULL);
+
 CREATE UNIQUE INDEX IF NOT EXISTS social_playlist_native_copy_uniq ON social_playlists(owner,source_navidrome_id) WHERE source_navidrome_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS social_members (
   playlist_id UUID NOT NULL REFERENCES social_playlists(id) ON DELETE CASCADE,
@@ -112,6 +120,10 @@ CREATE INDEX IF NOT EXISTS music_requests_status_created
   ON music_import_requests(status,created_at DESC);
 CREATE INDEX IF NOT EXISTS music_requests_user
   ON music_import_requests(requester,created_at DESC);
+CREATE TABLE IF NOT EXISTS track_import_provenance (
+  song_id TEXT PRIMARY KEY, indexed_path TEXT NOT NULL, downloader TEXT NOT NULL, source TEXT NOT NULL,
+  verified_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS invidious_imports (
   id UUID PRIMARY KEY,
   requester TEXT NOT NULL REFERENCES social_profiles(username) ON DELETE CASCADE,

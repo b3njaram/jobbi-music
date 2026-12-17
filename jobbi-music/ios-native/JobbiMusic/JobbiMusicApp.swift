@@ -11,7 +11,7 @@ final class JobbiSharedMusicServices {
     let offline = OfflineLibrary()
 
     private init() {
-        player.configure(api: api, offline: offline)
+        player.configure(api: api, offline: offline, library: library)
     }
 }
 
@@ -22,6 +22,9 @@ struct JobbiMusicApp: App {
     @StateObject private var player = JobbiSharedMusicServices.shared.player
     @StateObject private var offline = JobbiSharedMusicServices.shared.offline
 
+    @AppStorage("jobbi.themeAccent") private var themeAccent = "6154EB"
+    @AppStorage("jobbi.themeMode") private var themeMode = "system"
+
     var body: some Scene {
         WindowGroup {
             RootView(api: api, library: library, player: player, offline: offline)
@@ -29,7 +32,8 @@ struct JobbiMusicApp: App {
                 .environmentObject(library)
                 .environmentObject(player)
                 .environmentObject(offline)
-                .tint(MusicAppearance.accent)
+                .tint(MusicTheme.color(themeAccent))
+                .preferredColorScheme(themeMode == "dark" ? .dark : themeMode == "light" ? .light : nil)
         }
     }
 }
@@ -41,6 +45,7 @@ final class MusicLibrary: ObservableObject {
     @Published var albums: [MusicAlbum] = []
     @Published var playlists: [MusicPlaylist] = []
     @Published var favorites: [Song] = []
+    private var favoriteChanges: Set<String> = []
     @Published var busy = false
     @Published var message: String?
 
@@ -78,6 +83,8 @@ final class MusicLibrary: ObservableObject {
     }
 
     func toggleFavorite(_ song: Song, api: JobbiAPI) async {
+        guard api.user != nil, favoriteChanges.insert(song.id).inserted else { return }
+        defer { favoriteChanges.remove(song.id) }
         let add = !favorites.contains(where: { $0.id == song.id })
         do {
             try await api.send("/api/star", json: ["id": song.id, "starred": add])
@@ -105,7 +112,9 @@ struct RootView: View {
     @ObservedObject var player: MusicPlayer
     @ObservedObject var offline: OfflineLibrary
     @State private var restoring = true
-    @State private var selectedTab = 0
+    @AppStorage("jobbi.visibleTabs") private var visibleTabs = MusicTab.defaults
+    @State private var selectedTab: MusicTab = .home
+    private var tabs: [MusicTab] { MusicTab.parse(visibleTabs) }
     @State private var showingPlayer = false
     @State private var offlineOnly = false
 
@@ -132,8 +141,8 @@ struct RootView: View {
                                 .padding(.horizontal, 10)
                         }
                     }
-                    .sheet(isPresented: $showingPlayer) {
-                        NowPlayingView().presentationDragIndicator(.visible)
+                    .fullScreenCover(isPresented: $showingPlayer) {
+                        NowPlayingView()
                     }
                 } else {
                     LoginView(onSuccess: {
@@ -148,54 +157,27 @@ struct RootView: View {
                 }
             } else {
                 TabView(selection: $selectedTab) {
-                    Tab("Home", systemImage: "house.fill", value: 0) {
-                        NavigationStack {
-                            ListenNowView()
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarTrailing) {
-                                        MusicAccountButton()
+                    ForEach(tabs) { tab in
+                        Tab(tab.title, systemImage: tab.symbol, value: tab) {
+                            NavigationStack {
+                                tabContent(tab)
+                                    .toolbar {
+                                        ToolbarItem(placement: .topBarTrailing) { MusicAccountButton() }
                                     }
-                                }
+                            }
                         }
                     }
-                    Tab("Community", systemImage: "person.2.fill", value: 1) {
-                        NavigationStack {
-                            CommunityView()
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarTrailing) {
-                                        MusicAccountButton()
-                                    }
-                                }
-                        }
-                    }
-                    Tab("Library", systemImage: "square.stack.fill", value: 2) {
-                        NavigationStack {
-                            LibraryView()
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarTrailing) {
-                                        MusicAccountButton()
-                                    }
-                                }
-                        }
-                    }
-                    Tab("Search", systemImage: "magnifyingglass", value: 3) {
-                        NavigationStack {
-                            MusicSearchView()
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarTrailing) {
-                                        MusicAccountButton()
-                                    }
-                                }
-                        }
-                    }
+                }
+                .onAppear { if !tabs.contains(selectedTab) { selectedTab = tabs[0] } }
+                .onChange(of: visibleTabs) { _, _ in
+                    if !tabs.contains(selectedTab) { selectedTab = tabs[0] }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .tabViewBottomAccessory(isEnabled: player.hasMusic) {
                     MiniPlayerView(onOpen: { showingPlayer = true })
                 }
-                .sheet(isPresented: $showingPlayer) {
+                .fullScreenCover(isPresented: $showingPlayer) {
                     NowPlayingView()
-                        .presentationDragIndicator(.visible)
                 }
                 .alert("Jobbi Music", isPresented: Binding(
                     get: { library.message != nil },
@@ -206,7 +188,7 @@ struct RootView: View {
             }
         }
         .task {
-            player.configure(api: api, offline: offline)
+            player.configure(api: api, offline: offline, library: library)
             // The iPhone and CarPlay scenes must share one authenticated
             // music library and AVPlayer queue, not two unrelated players.
             CarPlayMusicCoordinator.shared.install(
@@ -214,6 +196,20 @@ struct RootView: View {
             if api.user == nil { await api.restore() }
             if api.user != nil { await initializeSession() }
             restoring = false
+        }
+    }
+
+    @ViewBuilder private func tabContent(_ tab: MusicTab) -> some View {
+        switch tab {
+        case .home: ListenNowView()
+        case .community: CommunityView()
+        case .library: LibraryView()
+        case .search: MusicSearchView()
+        case .favorites: FavoritesView()
+        case .downloads: OfflineView()
+        case .playlists: MusicPlaylistDirectory()
+        case .artists: MusicArtistDirectory()
+        case .albums: MusicAlbumDirectory()
         }
     }
 

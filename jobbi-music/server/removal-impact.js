@@ -91,5 +91,6 @@ export function verifyRemovalTicket(ticket,{username,id,signature},secret,at=Dat
 export function impactForClient(impact,ticket){
   const {song,references,referenceCount,hiddenPrivateCount,incompleteScope,warning}=impact;
   return {song,references,referenceCount,hiddenPrivateCount,incompleteScope,warning,ticket,
+    ...(impact.attributionStatus?{downloadedBy:impact.downloadedBy||null,attributionStatus:impact.attributionStatus}:{}),
     confirmation:'REMOVE_FROM_SHARED_LIBRARY'};
 }
