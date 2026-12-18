@@ -38,7 +38,14 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: jobbi-home-native-preview-debug-signing-v1
+      - name: Cache Robolectric Maven runtime dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: jobbi-home-robolectric-${{ runner.os }}-${{ hashFiles('jobbi-music/android-native/app/build.gradle.kts') }}
       - name: Test native Android source
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: gradle --no-daemon -p jobbi-music/android-native :app:testDebugUnitTest
       - name: Prepare independent Jobbi Home app
         run: |
