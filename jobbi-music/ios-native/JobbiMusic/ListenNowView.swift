@@ -96,21 +96,27 @@ struct ListenNowView: View {
         .sheet(isPresented: $showingWeather) {
             NavigationStack {
                 Form {
+                    Group {
                     Section {
+                        Group {
                         TextField("City, e.g. Ciudad Juárez", text: $editingCity)
                             .textInputAutocapitalization(.words)
                         Text("Location services are never requested. Weather data comes from the city you enter.")
                             .font(.footnote).foregroundStyle(.secondary)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     if !city.isEmpty {
                         Section {
+                            Group {
                             Button("Turn off weather recommendations", role: .destructive) {
                                 city = ""
                                 showingWeather = false
                                 Task { await library.refreshRecommendations(api: api) }
                             }
-                        }
+                            }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
                     }
+                    }.listRowBackground(Color.clear)
                 }
                 .navigationTitle("Weather Mix")
                 .toolbar {

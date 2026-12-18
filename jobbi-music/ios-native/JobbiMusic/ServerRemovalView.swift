@@ -60,31 +60,39 @@ struct ServerRemovalView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Group {
                 Section {
+                    Group {
                     Label("Shared NAS recording", systemImage: "externaldrive.fill.badge.exclamationmark")
                         .foregroundStyle(.red)
                     Text(song.title).font(.headline)
                     Text(song.artist).foregroundStyle(.secondary)
                     Text("Removing from the server affects every listener, not just your playlist. The recording moves to recoverable NAS quarantine; it is not permanently deleted.")
                         .font(.footnote)
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
                 if let completedMessage {
                     Section("NAS file move confirmed") {
+                        Group {
                         Label("Recording moved to recoverable quarantine",
                               systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                         Text(completedMessage)
                             .font(.footnote)
                         Button("Done") { dismiss() }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 } else if loading {
                     ProgressView("Checking all accessible playlists…")
                 } else if let impact {
                     Section("Recording provenance") {
+                        Group {
                         LabeledContent("Downloaded by", value: impact.downloadedBy ?? "Unknown · not verified")
                         if impact.downloadedBy == nil { Text("Legacy files or imports without a verified matching download record cannot be reliably attributed.").font(.footnote).foregroundStyle(.secondary) }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     Section("Playlist references (\(impact.referenceCount ?? impact.references.count))") {
+                        Group {
                         if impact.references.isEmpty {
                             Text("No accessible references were found.")
                                 .foregroundStyle(.secondary)
@@ -95,8 +103,10 @@ struct ServerRemovalView: View {
                         if impact.references.count > 45 {
                             Text("And \(impact.references.count - 45) more references.")
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     Section {
+                        Group {
                         Text(impact.warning ?? "Other listeners may have private playlists or Favorites that cannot be inspected.")
                             .foregroundStyle(.red)
                         Text("Private playlist names are never disclosed. Even if no references are visible, removing the recording can break other people's saved music.")
@@ -112,6 +122,7 @@ struct ServerRemovalView: View {
                             else { Label("Move recording to NAS quarantine", systemImage: "trash") }
                         }
                         .disabled(moving || typed != "REMOVE" || impact.ticket.isEmpty)
+                        }.listRowBackground(Color.clear)
                     } header: { Text("Confirmation required") }
                 } else {
                     ContentUnavailableView("Removal unavailable",
@@ -119,6 +130,7 @@ struct ServerRemovalView: View {
                         description: Text(error ?? "The NAS quarantine worker may be disabled. No song was removed."))
                     Button("Retry check") { Task { await load() } }
                 }
+                }.listRowBackground(Color.clear)
             }
             .navigationTitle("Remove from server?")
             .navigationBarTitleDisplayMode(.inline)

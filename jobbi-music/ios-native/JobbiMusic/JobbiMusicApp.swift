@@ -137,7 +137,7 @@ struct RootView: View {
                     }
                     .safeAreaInset(edge: .bottom) {
                         if player.hasMusic {
-                            MiniPlayerView(onOpen: { showingPlayer = true })
+                            MiniPlayerView(onOpen: { showingPlayer = true }, standalone: true)
                                 .padding(.horizontal, 10)
                         }
                     }

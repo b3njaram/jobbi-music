@@ -32,7 +32,9 @@ struct BlendComposer: View {
                 if let blendId { SocialPlaylistView(id: blendId) }
                 else {
                     Form {
+                        Group {
                         Section("Participants") {
+                            Group {
                             ForEach(friends) { friend in
                                 Toggle(isOn: Binding(get: { selected.contains(friend.username) }, set: { value in
                                     if value { if selected.count < 9 { selected.insert(friend.username) } }
@@ -44,8 +46,10 @@ struct BlendComposer: View {
                                     } }
                                 }.disabled(friend.blend_opt_in != true)
                             }
-                        }
+                            }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
                         Section {
+                            Group {
                             Text("A private mix of 40 unique favorite songs, split as evenly as possible and rotated each Monday. Every participant must opt in and be friends with one another.")
                             Button("Opt in and share my Favorites") {
                                 Task { do { try await api.send("/api/social/blend/picks", json: [:]); error = nil } catch { self.error = error.localizedDescription } }
@@ -60,7 +64,9 @@ struct BlendComposer: View {
                                 }
                             }.disabled(busy || selected.isEmpty || friends.contains(where: { selected.contains($0.username) && $0.blend_opt_in != true }))
                             if let error { Text(error).foregroundStyle(.red) }
-                        }
+                            }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
                     }.navigationTitle("Create Blend")
                 }
             }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }

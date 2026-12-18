@@ -3,6 +3,7 @@ import SwiftUI
 struct MiniPlayerView: View {
     @EnvironmentObject private var player: MusicPlayer
     let onOpen: () -> Void
+    var standalone = false
 
     var body: some View {
         if let song = player.active {
@@ -33,8 +34,9 @@ struct MiniPlayerView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 21))
-            .padding(.horizontal, 8)
+            .foregroundStyle(.primary)
+            .glassEffect(standalone ? .regular.interactive() : .identity, in: Capsule())
+            .padding(.horizontal, standalone ? 8 : 0)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 45).onEnded { value in
                     guard abs(value.translation.width) >
@@ -190,7 +192,9 @@ struct NowPlayingView: View {
             .sheet(isPresented: $showingQueue) {
                 NavigationStack {
                     List {
+                        Group {
                         Section {
+                            Group {
                             HStack {
                                 Text("\(max(0, player.queue.count - player.currentIndex - 1)) upcoming tracks")
                                     .font(.subheadline).foregroundStyle(.secondary)
@@ -200,8 +204,10 @@ struct NowPlayingView: View {
                                 }
                                 .disabled(player.currentIndex >= player.queue.count - 1)
                             }
-                        }
+                            }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
                         Section("Playback order") {
+                            Group {
                             ForEach(Array(player.queue.enumerated()), id: \.offset) { index, song in
                                 HStack(spacing: 9) {
                                     Button { player.jumpTo(index) } label: {
@@ -246,7 +252,9 @@ struct NowPlayingView: View {
                                     }
                                 }
                             }
-                        }
+                            }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
                     }
                     .navigationTitle("Up Next")
                     .toolbar {

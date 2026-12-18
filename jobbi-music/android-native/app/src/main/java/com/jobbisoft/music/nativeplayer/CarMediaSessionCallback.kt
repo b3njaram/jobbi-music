@@ -5,6 +5,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import android.os.Bundle
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -17,6 +20,33 @@ internal class CarMediaSessionCallback(
     private val library: AndroidAutoLibrary,
     private val scope: CoroutineScope
 ) : MediaLibraryService.MediaLibrarySession.Callback {
+    override fun onConnect(session:MediaSession,controller:MediaSession.ControllerInfo):MediaSession.ConnectionResult {
+        val commands=MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+        if(controller.isTrusted)
+            commands.add(SystemMediaControls.favoriteCommand)
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands.build()).build()
+    }
+    override fun onCustomCommand(session:MediaSession,controller:MediaSession.ControllerInfo,customCommand:SessionCommand,args:Bundle):ListenableFuture<SessionResult> {
+        if(customCommand.customAction!=SystemMediaControls.favoriteCommand.customAction||!controller.isTrusted)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
+        val id=session.player.currentMediaItem?.mediaId ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
+        val result=SettableFuture.create<SessionResult>()
+        val account=JobbiApi.username
+        scope.launch {
+            try{
+                require(account.isNotBlank()&&JobbiApi.csrf.isNotBlank())
+                val hearted=JobbiApi.favorites().any{it.id==id}
+                require(JobbiApi.username==account)
+                JobbiApi.setFavorite(id,!hearted)
+                if(JobbiApi.username==account){
+                    if(session.player.currentMediaItem?.mediaId==id)session.setMediaButtonPreferences(SystemMediaControls.transportButtons(!hearted))
+                    FavoriteChanges.updates.tryEmit(id to !hearted)
+                }
+                result.set(SessionResult(SessionResult.RESULT_SUCCESS))
+            }catch(e:Exception){result.set(SessionResult(SessionResult.RESULT_ERROR_UNKNOWN))}
+        }
+        return result
+    }
     override fun onGetLibraryRoot(
         session: MediaLibraryService.MediaLibrarySession,
         browser: MediaSession.ControllerInfo,

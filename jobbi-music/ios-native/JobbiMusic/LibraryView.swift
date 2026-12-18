@@ -32,7 +32,9 @@ struct LibraryView: View {
 
     var body: some View {
         List {
+            Group {
             Section {
+                Group {
                 NavigationLink {
                     MusicPlaylistDirectory()
                 } label: {
@@ -68,11 +70,13 @@ struct LibraryView: View {
                 } label: {
                     MusicLibraryCategoryRow(title: "Saved Music Imports", symbol: "square.and.arrow.down")
                 }
-            }
-            .listRowBackground(MusicAppearance.canvas)
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
+            .listRowBackground(Color.clear)
 
             if !library.albums.isEmpty {
                 Section {
+                    Group {
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: 13) {
                             ForEach(library.albums.prefix(12)) { album in
@@ -83,6 +87,7 @@ struct LibraryView: View {
                     }
                     .scrollIndicators(.hidden)
                     .listRowSeparator(.hidden)
+                    }.listRowBackground(Color.clear)
                 } header: {
                     HStack {
                         Text("Recently Added")
@@ -101,6 +106,7 @@ struct LibraryView: View {
             }
 
             Section {
+                Group {
                 ForEach(matchingPlaylists) { playlist in
                     NavigationLink {
                         CollectionView(kind: .playlist, id: playlist.id)
@@ -136,6 +142,7 @@ struct LibraryView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                }.listRowBackground(Color.clear)
             } header: {
                 HStack {
                     Text("Playlists")
@@ -151,6 +158,7 @@ struct LibraryView: View {
             }
 
             Section {
+                Group {
                 ForEach(matchingSharedPlaylists) { playlist in
                     NavigationLink {
                         SocialPlaylistView(id: playlist.id)
@@ -177,6 +185,7 @@ struct LibraryView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                }.listRowBackground(Color.clear)
             } header: {
                 HStack {
                     Text("Shared Playlists")
@@ -192,6 +201,7 @@ struct LibraryView: View {
             }
 
             Section("Offline Downloads") {
+                Group {
                 Button {
                     Task { await offline.downloadAllPlaylists(library.playlists, api: api) }
                 } label: {
@@ -216,7 +226,9 @@ struct LibraryView: View {
                 Text("Offline copies stay on this iPhone. Your NAS recordings are never removed by downloading.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -298,8 +310,10 @@ struct CollectionView: View {
 
     var body: some View {
         List {
+            Group {
             if let detail {
                 Section {
+                    Group {
                     VStack(spacing: 15) {
                         Group {
                             if kind == .playlist { PlaylistMosaic(artworks: detail.tracks.map(\.coverArt), size: 225, customPath: coverURL) }
@@ -345,9 +359,11 @@ struct CollectionView: View {
                     .padding(.vertical, 11)
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
                 if kind == .playlist {
                     Section("Playlist controls") {
+                        Group {
                         if mayChangeVisibility { visibilityToggle }
                         Button {
                             Task { await offline.downloadAll(detail.tracks, api: api,
@@ -381,17 +397,21 @@ struct CollectionView: View {
                             showRename = true
                         }
                         Button("Delete playlist", role: .destructive) { showDelete = true }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 } else {
                     Section {
+                        Group {
                         Button("Download album") {
                             Task { await offline.downloadAll(detail.tracks, api: api,
                                 source: "album:" + id) }
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 if !offline.batchLabel.isEmpty {
                     Section("Download status") {
+                        Group {
                         if offline.isBatchDownloading {
                             ProgressView(value: Double(offline.batchDone),
                                 total: Double(max(offline.batchTotal, 1))) {
@@ -404,9 +424,11 @@ struct CollectionView: View {
                             Text(failure).foregroundStyle(.red)
                                 .font(.footnote)
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 Section("Tracks") {
+                    Group {
                     ForEach(Array(detail.tracks.enumerated()), id: \.offset) { index, song in
                         SongRow(song: song, queue: detail.tracks, index: index,
                             showTrackNumber: kind == .album,
@@ -418,10 +440,12 @@ struct CollectionView: View {
                                 await library.refresh(api: api)
                             } })
                     }
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
             } else {
                 ProgressView("Loading collection…")
             }
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -532,7 +556,9 @@ struct FavoritesView: View {
 
     var body: some View {
         List {
+            Group {
             Section {
+                Group {
                 VStack(spacing: 16) {
                     MusicListArtwork(symbol: "heart.fill",
                         tint: MusicAppearance.coral, size: 170)
@@ -563,20 +589,26 @@ struct FavoritesView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .listRowBackground(Color.clear)
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             if !offline.batchLabel.isEmpty {
                 Section("Download status") {
+                    Group {
                     Text(offline.batchLabel)
                     if let error = offline.lastError {
                         Text(error).font(.footnote).foregroundStyle(.red)
                     }
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
             }
             Section("Songs") {
+                Group {
                 ForEach(Array(library.favorites.enumerated()), id: \.offset) { index, song in
                     SongRow(song: song, queue: library.favorites, index: index)
                 }
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -591,6 +623,7 @@ struct OfflineView: View {
 
     var body: some View {
         List {
+            Group {
             if offline.songs.isEmpty {
                 ContentUnavailableView("No downloads",
                     systemImage: "arrow.down.to.line",
@@ -600,6 +633,7 @@ struct OfflineView: View {
                     SongRow(song: song, queue: offline.songs, index: index)
                 }
             }
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

@@ -25,7 +25,9 @@ struct MusicSearchView: View {
 
     var body: some View {
         List {
+            Group {
             Section {
+                Group {
                 Picker("Search source", selection: $mode) {
                     Text("My Library").tag(0)
                     Text("Find New Music").tag(1)
@@ -35,36 +37,44 @@ struct MusicSearchView: View {
                 if let status {
                     Text(status).font(.caption).foregroundStyle(.secondary)
                 }
-            }
+                }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear)
             if mode == 0 {
                 if term.isEmpty {
                     if !(library.home?.recent ?? []).isEmpty {
                         Section {
+                            Group {
                             AlbumShelf(title: "Recently Added",
                                 albums: library.home?.recent ?? [])
                                 .padding(.horizontal, -16)
                                 .listRowSeparator(.hidden)
-                        }
+                            }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
                     }
                 }
                 if !(result.artist ?? []).isEmpty {
                     Section("Artists") {
+                        Group {
                         ForEach(result.artist ?? []) { artist in
-                            NavigationLink { MusicArtistDetailView(id: artist.id) } label: {
+                            NavigationLink { MusicArtistDetailView(id: artist.id, initialArtwork: artist.coverArt) } label: {
                                 HStack { CoverArt(art: artist.coverArt, size: 48, cornerRadius: 24); Text(artist.name) }
                             }
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 if !(result.song ?? []).isEmpty {
                     Section("Songs") {
+                        Group {
                         ForEach(Array((result.song ?? []).enumerated()), id: \.element.id) { index, song in
                             SongRow(song: song, queue: result.song ?? [], index: index)
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 if !(result.album ?? []).isEmpty {
                     Section("Albums") {
+                        Group {
                         ForEach(result.album ?? []) { album in
                             NavigationLink {
                                 CollectionView(kind: .album, id: album.id)
@@ -79,11 +89,13 @@ struct MusicSearchView: View {
                                 }
                             }
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
             } else {
                 if term.isEmpty {
                     Section {
+                        Group {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Find Something New")
                                 .font(.title2.bold())
@@ -96,17 +108,21 @@ struct MusicSearchView: View {
                         }
                         .padding(.vertical, 8)
                         .listRowSeparator(.hidden)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     if !(library.home?.recent ?? []).isEmpty {
                         Section {
+                            Group {
                             AlbumShelf(title: "Fresh from Your NAS",
                                 albums: library.home?.recent ?? [])
                                 .padding(.horizontal, -16)
                                 .listRowSeparator(.hidden)
-                        }
+                            }.listRowBackground(Color.clear)
+                        }.listRowBackground(Color.clear)
                     }
                 }
                 Section {
+                    Group {
                     if peers.isEmpty && !searching {
                         ContentUnavailableView("Search Soulseek",
                             systemImage: "globe",
@@ -136,11 +152,13 @@ struct MusicSearchView: View {
                             }
                         }
                     }
+                    }.listRowBackground(Color.clear)
                 } header: { Text("Peer recordings") }
                 footer: {
                     Text("Availability depends on the Soulseek server and other users being online. A result is not a confirmed download.")
                 }
                 Section("Invidious alternate source") {
+                    Group {
                     if let invidiousMessage {
                         Label(invidiousMessage, systemImage: "play.rectangle")
                             .font(.caption).foregroundStyle(.secondary)
@@ -176,8 +194,10 @@ struct MusicSearchView: View {
                         Text("Alternate-source results are available, but NAS importing is disabled. Enable the optional Invidious worker on the NAS to use these results.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
             }
+            }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -202,13 +222,17 @@ struct MusicSearchView: View {
         .sheet(item: $selectedVideo) { video in
             NavigationStack {
                 Form {
+                    Group {
                     Section("Alternate-source recording") {
+                        Group {
                         Text(video.title).font(.headline)
                         Text(video.artist ?? "Unknown channel")
                         Text("The NAS worker will attempt this import; Navidrome must index it. A queued request does not mean the recording is playable yet.")
                             .font(.footnote).foregroundStyle(.secondary)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     Section {
+                        Group {
                         Button {
                             Task { await importVideo(video) }
                         } label: {
@@ -216,7 +240,9 @@ struct MusicSearchView: View {
                                   systemImage: "arrow.down.circle")
                         }
                         .disabled(importingVideo || !invidiousImportEnabled)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 .navigationTitle("Alternate-source import")
                 .toolbar {
@@ -230,19 +256,27 @@ struct MusicSearchView: View {
         .sheet(item: $picked) { file in
             NavigationStack {
                 Form {
+                    Group {
                     Section {
+                        Group {
                         Text(file.displayName).font(.footnote)
                         Text("@\(file.username) · \(file.fileFormat)")
                             .font(.caption).foregroundStyle(.secondary)
+                        }.listRowBackground(Color.clear)
                     } header: { Text("Selected peer file") }
                     Section("Music tags") {
+                        Group {
                         TextField("Track title", text: $title)
                         TextField("Artist", text: $artist)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                     Section {
+                        Group {
                         Text("The NAS will attempt the download and index the recording. It may fail if the peer disconnects.")
                             .font(.footnote).foregroundStyle(.secondary)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 .navigationTitle("Import to NAS")
                 .toolbar {

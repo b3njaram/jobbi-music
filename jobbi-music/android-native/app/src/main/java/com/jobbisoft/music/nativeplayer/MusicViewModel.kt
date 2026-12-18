@@ -11,9 +11,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
 import org.json.JSONObject
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
+    private val appearancePrefs=application.getSharedPreferences("jobbi-appearance",0)
+    var themeMode by androidx.compose.runtime.mutableStateOf(appearancePrefs.getString("mode","system") ?: "system")
+        private set
+    var accentHex by androidx.compose.runtime.mutableStateOf(appearancePrefs.getString("accent","6154EB") ?: "6154EB")
+        private set
+    var backgroundHex by androidx.compose.runtime.mutableStateOf(appearancePrefs.getString("background","268F8A") ?: "268F8A")
+        private set
+    var visibleTabs by androidx.compose.runtime.mutableStateOf(parseMusicTabs(appearancePrefs.getString("tabs",null)))
+        private set
+    fun saveAppearance(mode:String=themeMode,accent:String=accentHex,background:String=backgroundHex,tabs:List<String> = visibleTabs) {
+        themeMode=mode.takeIf{it in listOf("system","light","dark")} ?: "system"
+        if(accent.matches(Regex("[0-9a-fA-F]{6}")))accentHex=accent.uppercase()
+        if(background.matches(Regex("[0-9a-fA-F]{6}")))backgroundHex=background.uppercase()
+        visibleTabs=parseMusicTabs(tabs.joinToString(","))
+        appearancePrefs.edit().putString("mode",themeMode).putString("accent",accentHex)
+            .putString("background",backgroundHex).putString("tabs",visibleTabs.joinToString(",")).apply()
+    }
+    var artistCover by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
+    var artistPlaylistSongs by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
+        private set
+    private var artistReturnPage="Artists"
     var signedIn by androidx.compose.runtime.mutableStateOf(false)
         private set
     // Screenshot-test-only sample state. Never signs into or changes NAS data.
@@ -36,7 +59,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         restoringSession=false
         signedIn=true
         server="https://music.jobbisoft.com.mx"
-        selected="Home"
+        selected=visibleTabs.first()
         home=HomeResult(
             recent=listOf(Album("fixture-album","Evening Sounds","Jobbi Studio",null)),
             featured=listOf(Album("fixture-album-2","New Horizons","Jobbi Studio",null)),
@@ -204,6 +227,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchJob: Job? = null
     init {
+        viewModelScope.launch { FavoriteChanges.updates.collect{(id,hearted)->if(signedIn){favoriteIds=if(hearted)favoriteIds+id else favoriteIds-id;if(selected=="Favorites")loadFavorites()}} }
         JobbiApi.configure(application)
         server = JobbiApi.serverUrl()
         quality = JobbiApi.quality
@@ -275,7 +299,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     isAdmin=JobbiApi.isAdmin
                     offlineMode=false
                     signedIn=true
-                    selected="Home"
+                    selected=visibleTabs.first()
                     loadWeatherPreference()
                     refresh()
                 }
@@ -425,7 +449,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         offlineCollectionId = null
         isAdmin = false
         account = ""
-        selected = "Home"
+        selected=visibleTabs.first()
         detail = null; home = HomeResult(emptyList(),emptyList(),emptyList(),emptyList())
         favorites = emptyList(); favoriteIds = emptySet(); playlists = emptyList()
         downloadStats = JobbiDownloadStats()
@@ -435,7 +459,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         onComplete()
     }
     fun select(tab: String) {
-        if(offlineMode && tab !in setOf("Downloads","More")){
+        if(offlineMode && tab !in setOf("Downloads","More","Appearance")){
             message="Reconnect in More to access online music. Your downloads are available."
             selected="Downloads"
             return
@@ -470,12 +494,62 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun loadArtists() = execute {
         artists = JobbiApi.artists()
     }
-    fun openArtist(id:String) = execute {
-        val detail=JobbiApi.artistDetails(id)
-        artistName=detail.optStr("name","Artist")
-        artistSongs=detail.optJSONArray("song").songs()
-        artistAlbums=detail.optJSONArray("album").albums()
+    fun openArtist(id:String,art:String?=null) = execute { loadArtist(id,art) }
+    private suspend fun loadArtist(id:String,art:String?) {
+        artistReturnPage=selected.takeUnless{it=="ArtistDetail"} ?: "Artists"
+        val data=JobbiApi.artistDetails(id)
+        artistName=data.optStr("name","Artist")
+        artistCover=art?.takeIf{it.isNotBlank()} ?: data.optStr("coverArt").ifBlank{null}
+        artistSongs=data.optJSONArray("song").songs()
+        artistAlbums=data.optJSONArray("album").albums()
+        artistPlaylistSongs=emptySet()
         selected="ArtistDetail"
+        var next=data.optInt("nextOffset",-1)
+        val visited=mutableSetOf<Int>()
+        while(next>=0 && visited.add(next)){
+            val page=JobbiApi.artistDetails(id,next)
+            artistSongs=(artistSongs+page.optJSONArray("song").songs()).distinctBy{it.id}
+            artistAlbums=(artistAlbums+page.optJSONArray("album").albums()).distinctBy{it.id}
+            next=page.optInt("nextOffset",-1)
+        }
+        val owned=JobbiApi.playlists().filter{it.owner.isBlank()||it.owner==account}
+        artistPlaylistSongs=owned.flatMap{
+            try {JobbiApi.openPlaylist(it.id).songs.map(Song::id)}
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){emptyList()}
+        }.toSet()
+    }
+    fun openSongArtist(song:Song)=execute {
+        val id=song.artistId ?: JobbiApi.getObject("/api/songs/"+Uri.encode(song.id)).optStr("artistId").ifBlank{null}
+        if(id!=null)loadArtist(id,null)
+        else {
+            val match=JobbiApi.search(song.artist).artists.singleOrNull{it.name.equals(song.artist,true)}
+                ?: throw JobbiException("No unambiguous artist found.")
+            loadArtist(match.id,match.cover)
+        }
+    }
+    fun openSongAlbum(song:Song)=execute {
+        val id=song.albumId ?: JobbiApi.getObject("/api/songs/"+Uri.encode(song.id)).optStr("albumId").ifBlank{null}
+            ?: throw JobbiException("No indexed album for this song.")
+        detail=JobbiApi.openAlbum(id)
+        selected="Detail"
+    }
+    suspend fun editablePlaylists(song:Song?=null):List<MusicPlaylist> {
+        return JobbiApi.playlists().filter{it.owner.isBlank()||it.owner==account}.filter {
+            song==null || JobbiApi.openPlaylist(it.id).songs.any{track->track.id==song.id}
+        }
+    }
+    fun removeSongFromPlaylist(song:Song,id:String)=execute {
+        val before=JobbiApi.openPlaylist(id)
+        require(before.owner.isBlank()||before.owner==account){"You cannot edit this playlist."}
+        val index=before.songs.indexOfFirst{it.id==song.id}
+        require(index>=0){"This playlist changed. Reopen and retry."}
+        val receipt=JobbiApi.editPlaylist(id,JSONObject().put("removeIndex",index).put("expectedSongId",song.id))
+        require(receipt.optBoolean("verified")){"The server did not verify playlist removal."}
+        val after=JobbiApi.openPlaylist(id)
+        if(detail?.id==id)detail=after
+        playlists=JobbiApi.playlists()
+        message="Removed from playlist. Recording remains on the NAS."
     }
     fun loadFavorites() = execute {
         favorites = JobbiApi.favorites()
@@ -608,7 +682,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun back() {
         if(selected=="ArtistDetail"){
-            selected="Artists"
+            selected=artistReturnPage
             return
         }
         detail = null
@@ -625,6 +699,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         favoriteIds = if (add) favoriteIds + song.id else favoriteIds - song.id
         try {
             JobbiApi.setFavorite(song.id, add)
+            FavoriteChanges.updates.tryEmit(song.id to add)
             if (selected == "Favorites") {
                 favorites = JobbiApi.favorites()
                 favoriteIds = favorites.map(Song::id).toSet()

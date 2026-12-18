@@ -25,132 +25,15 @@ struct CommunityView: View {
                     Text("My Profile").tag(2)
                 }
                 .pickerStyle(.segmented)
-            }
-            if mode == 0 {
-                Section("People") {
-                    HStack {
-                        TextField("Search people", text: $query)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-                            .onSubmit { Task { await findPeople() } }
-                        Button("Find", systemImage: "magnifyingglass") {
-                            Task { await findPeople() }
-                        }
-                        .disabled(busy)
-                    }
-                    if api.user?.admin == true {
-                        Button("Refresh Navidrome accounts") {
-                            Task { do { try await api.send("/api/social/directory/refresh", json: [:]); await findPeople() } catch { self.error = error.localizedDescription } }
-                        }
-                    }
-                    ForEach(people) { person in
-                        NavigationLink {
-                            SocialProfileView(username: person.username)
-                        } label: { personRow(person) }
-                    }
-                }
-                Section("Public playlists") {
-                    if (overview?.discover ?? []).isEmpty {
-                        Text("No shared playlists to discover yet.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(overview?.discover ?? []) { playlist in
-                        NavigationLink {
-                            SocialPlaylistView(id: playlist.id)
-                        } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(playlist.title)
-                                    Text("@\(playlist.owner ?? "unknown") · \(playlist.song_count ?? 0) songs")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            } icon: { SocialPlaylistThumbnail(id: playlist.id, size: 44) }
-                        }
-                    }
-                }
-            } else if mode == 1 {
-                Section("Friends") {
-                    Button("Create group blend", systemImage: "person.3.fill") { showingBlend = true }.disabled((overview?.friends ?? []).isEmpty)
-                    ForEach(overview?.friends ?? []) { person in
-                        NavigationLink {
-                            SocialProfileView(username: person.username)
-                        } label: { personRow(person) }
-                    }
-                }
-                Section("Incoming requests") {
-                    ForEach(overview?.incoming ?? []) { person in
-                        HStack {
-                            Text(person.displayName)
-                            Spacer()
-                            Button("Accept") {
-                                Task {
-                                    do {
-                                        try await api.send("/api/social/friends/"
-                                            + JobbiAPI.encode(person.username) + "/respond",
-                                            json: ["accept": true])
-                                        await reload()
-                                    } catch { self.error = error.localizedDescription }
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-                Section("Playlist invitations") {
-                    if (overview?.playlistInvitations ?? []).isEmpty {
-                        Text("No pending playlist invitations.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    ForEach(overview?.playlistInvitations ?? []) { invite in
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(invite.title ?? "Shared playlist").font(.headline)
-                            Text("From @" + (invite.sender ?? "unknown") +
-                                 (invite.can_edit == true ? " · Can edit" : " · Can listen"))
-                                .font(.caption).foregroundStyle(.secondary)
-                            HStack {
-                                Button("Accept") {
-                                    Task { await respondToInvitation(invite, accept: true) }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                Button("Decline", role: .destructive) {
-                                    Task { await respondToInvitation(invite, accept: false) }
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                        }
-                    }
-                }
-                Section("Shared with me") {
-                    ForEach(overview?.playlists ?? []) { playlist in
-                        NavigationLink {
-                            SocialPlaylistView(id: playlist.id)
-                        } label: { HStack { SocialPlaylistThumbnail(id: playlist.id, size: 44); Text(playlist.title) } }
-                    }
-                }
-            } else if let username = api.user?.username {
-                Section {
-                    NavigationLink {
-                        SocialProfileView(username: username)
-                    } label: {
-                        Label("Edit my profile", systemImage: "person.crop.circle")
-                    }
-                }
-                Section("My playlists") {
-                    ForEach((overview?.playlists ?? []).filter {
-                        $0.owner?.lowercased() == username.lowercased()
-                    }) { playlist in
-                        NavigationLink {
-                            SocialPlaylistView(id: playlist.id)
-                        } label: { Text(playlist.title) }
-                    }
-                }
-            }
+            }.listRowBackground(Color.clear)
+            if mode == 0 { discoverSections }
+            else if mode == 1 { friendSections }
+            else if let username = api.user?.username { profileSections(username: username) }
             if let error {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.secondary)
-                }
+                }.listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)
@@ -177,6 +60,133 @@ struct CommunityView: View {
         .sheet(isPresented: $showingBlend, onDismiss: { Task { await reload() } }) { BlendComposer(friends: overview?.friends ?? []) }
         .task { await reload() }
         .refreshable { await reload() }
+    }
+
+    @ViewBuilder private var discoverSections: some View {
+                Section("People") {
+                    HStack {
+                        TextField("Search people", text: $query)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .onSubmit { Task { await findPeople() } }
+                        Button("Find", systemImage: "magnifyingglass") {
+                            Task { await findPeople() }
+                        }
+                        .disabled(busy)
+                    }
+                    if api.user?.admin == true {
+                        Button("Refresh Navidrome accounts") {
+                            Task { do { try await api.send("/api/social/directory/refresh", json: [:]); await findPeople() } catch { self.error = error.localizedDescription } }
+                        }
+                    }
+                    ForEach(people) { person in
+                        NavigationLink {
+                            SocialProfileView(username: person.username)
+                        } label: { personRow(person) }
+                    }
+                }.listRowBackground(Color.clear)
+                Section("Public playlists") {
+                    if (overview?.discover ?? []).isEmpty {
+                        Text("No shared playlists to discover yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(overview?.discover ?? []) { playlist in
+                        NavigationLink {
+                            SocialPlaylistView(id: playlist.id)
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(playlist.title)
+                                    Text("@\(playlist.owner ?? "unknown") · \(playlist.song_count ?? 0) songs")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: { SocialPlaylistThumbnail(id: playlist.id, size: 44) }
+                        }
+                    }
+                }.listRowBackground(Color.clear)
+
+    }
+
+    @ViewBuilder private var friendSections: some View {
+                Section("Friends") {
+                    Button("Create group blend", systemImage: "person.3.fill") { showingBlend = true }.disabled((overview?.friends ?? []).isEmpty)
+                    ForEach(overview?.friends ?? []) { person in
+                        NavigationLink {
+                            SocialProfileView(username: person.username)
+                        } label: { personRow(person) }
+                    }
+                }.listRowBackground(Color.clear)
+                Section("Incoming requests") {
+                    ForEach(overview?.incoming ?? []) { person in
+                        HStack {
+                            Text(person.displayName)
+                            Spacer()
+                            Button("Accept") {
+                                Task {
+                                    do {
+                                        try await api.send("/api/social/friends/"
+                                            + JobbiAPI.encode(person.username) + "/respond",
+                                            json: ["accept": true])
+                                        await reload()
+                                    } catch { self.error = error.localizedDescription }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }.listRowBackground(Color.clear)
+                Section("Playlist invitations") {
+                    if (overview?.playlistInvitations ?? []).isEmpty {
+                        Text("No pending playlist invitations.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(overview?.playlistInvitations ?? []) { invite in
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(invite.title ?? "Shared playlist").font(.headline)
+                            Text("From @" + (invite.sender ?? "unknown") +
+                                 (invite.can_edit == true ? " · Can edit" : " · Can listen"))
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                Button("Accept") {
+                                    Task { await respondToInvitation(invite, accept: true) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                Button("Decline", role: .destructive) {
+                                    Task { await respondToInvitation(invite, accept: false) }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }.listRowBackground(Color.clear)
+                Section("Shared with me") {
+                    ForEach(overview?.playlists ?? []) { playlist in
+                        NavigationLink {
+                            SocialPlaylistView(id: playlist.id)
+                        } label: { HStack { SocialPlaylistThumbnail(id: playlist.id, size: 44); Text(playlist.title) } }
+                    }
+                }.listRowBackground(Color.clear)
+
+    }
+
+    @ViewBuilder private func profileSections(username: String) -> some View {
+        let owned = (overview?.playlists ?? []).filter { $0.owner?.lowercased() == username.lowercased() }
+                Section {
+                    NavigationLink {
+                        SocialProfileView(username: username)
+                    } label: {
+                        Label("Edit my profile", systemImage: "person.crop.circle")
+                    }
+                }.listRowBackground(Color.clear)
+                Section("My playlists") {
+                    ForEach(owned) { playlist in
+                        NavigationLink {
+                            SocialPlaylistView(id: playlist.id)
+                        } label: { Text(playlist.title) }
+                    }
+                }.listRowBackground(Color.clear)
+
     }
 
     private func personRow(_ person: SocialPerson) -> some View {
@@ -239,8 +249,10 @@ struct SocialPlaylistView: View {
 
     var body: some View {
         List {
+            Group {
             if let detail {
                 Section {
+                    Group {
                     VStack(alignment: .leading, spacing: 10) {
                         PlaylistMosaic(artworks: (detail.tracks ?? []).map { $0.song.coverArt }, size: 180)
                         Text(detail.playlist.title).font(.title.bold())
@@ -258,9 +270,11 @@ struct SocialPlaylistView: View {
                         } label: { Label("Play playlist", systemImage: "play.fill") }
                         .buttonStyle(.borderedProminent)
                     }
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
                 if ownPlaylist && detail.playlist.kind != "blend" {
                     Section("Collaborators") {
+                        Group {
                         Button {
                             showingInvite = true
                         } label: {
@@ -279,9 +293,11 @@ struct SocialPlaylistView: View {
                                   systemImage: "clock")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 Section("Tracks") {
+                    Group {
                     let tracks = (detail.tracks ?? []).map(\.song)
                     ForEach(Array(tracks.enumerated()), id: \.element.id) { index, song in
                         HStack {
@@ -289,13 +305,15 @@ struct SocialPlaylistView: View {
                             if detail.playlist.kind == "blend", let username = detail.tracks?[index].added_by { SocialAvatar(username: username, size: 28) }
                         }
                     }
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
             } else if let error {
                 ContentUnavailableView("Unable to open playlist",
                     systemImage: "lock", description: Text(error))
             } else {
                 ProgressView("Loading shared playlist…")
             }
+            }.listRowBackground(Color.clear)
         }
         .scrollContentBackground(.hidden)
         .background { MusicGlassBackground() }
@@ -334,8 +352,10 @@ struct SocialProfileView: View {
 
     var body: some View {
         Form {
+            Group {
             if let profile = data?.profile {
                 Section {
+                    Group {
                     HStack(spacing: 16) {
                         let avatarPath = "/api/social/profiles/"
                             + JobbiAPI.encode(username) + "/avatar?v=" + String(avatarRevision)
@@ -353,9 +373,11 @@ struct SocialProfileView: View {
                             Text(profile.bio ?? "").font(.subheadline)
                         }
                     }
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
                 if mine {
                     Section("Your profile") {
+                        Group {
                         TextField("Display name", text: $name)
                         TextField("About you", text: $bio, axis: .vertical)
                             .lineLimit(2...4)
@@ -382,9 +404,11 @@ struct SocialProfileView: View {
                             }
                         }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 } else {
                     Section {
+                        Group {
                         if data?.isFriend == true {
                             Button("Create blend", systemImage: "music.note.list") { showingBlend = true }
                             Button("Remove friend", role: .destructive) { confirmingUnfriend = true }
@@ -400,18 +424,22 @@ struct SocialProfileView: View {
                             }
                         }
                         }
-                    }
+                        }.listRowBackground(Color.clear)
+                    }.listRowBackground(Color.clear)
                 }
                 Section("Visible shared playlists") {
+                    Group {
                     ForEach(data?.playlists ?? []) { playlist in
                         NavigationLink {
                             SocialPlaylistView(id: playlist.id)
                         } label: { Text(playlist.title) }
                     }
-                }
+                    }.listRowBackground(Color.clear)
+                }.listRowBackground(Color.clear)
             } else {
                 ProgressView("Loading profile…")
             }
+            }.listRowBackground(Color.clear)
         }
         .scrollContentBackground(.hidden)
         .background { MusicGlassBackground() }
