@@ -208,14 +208,16 @@ app.get('/api/songs/:id/removal-impact',mustAuth,route(async(req,res)=>{
   try{impact=await inspectRemoval(req.user,req.params.id)}
   catch(e){return res.status(503).json({error:'Could not check playlist references. No audio was removed. '+String(e.message||'').slice(0,160)})}
   try{Object.assign(impact,await resolveTrackDownloader({id:req.params.id,path:impact.path,query:socialQuery,downloader:DOWNLOADER,workerUrl:INVIDIOUS_WORKER_URL,workerSecret:INVIDIOUS_WORKER_SECRET}))}catch{impact.attributionStatus='unverified'}
+  const action=req.query.mode==='delete'?'delete':'quarantine';
   res.json(impactForClient(impact,makeRemovalTicket({
-    username:req.user.username,id:req.params.id,signature:impact.signature
-  },removalSigningKey)));
+    username:req.user.username,id:req.params.id,signature:impact.signature,action
+  },removalSigningKey),action));
 }));
-app.post('/api/songs/:id/quarantine',mustAuth,route(async(req,res)=>{
+const sharedRemoval=action=>route(async(req,res)=>{
+  const permanent=action==='delete';
   const id=req.params.id;
   if(!validId(id))return res.status(400).json({error:'Invalid song ID'});
-  if(req.body?.confirm!=='REMOVE_FROM_SHARED_LIBRARY'||
+  if(req.body?.confirm!==(permanent?'PERMANENT_DELETE_FROM_SHARED_LIBRARY':'REMOVE_FROM_SHARED_LIBRARY')||
     typeof req.body?.ticket!=='string')
     return res.status(400).json({error:'Preview playlist impact and explicitly confirm removal first.'});
   if(!MUSIC_QUARANTINE_URL || MUSIC_QUARANTINE_SECRET.length<32)
@@ -231,35 +233,37 @@ app.post('/api/songs/:id/quarantine',mustAuth,route(async(req,res)=>{
     try{impact=await inspectRemoval(req.user,id)}
     catch(e){return res.status(503).json({error:'Playlist references could not be rechecked. Recording left untouched.'})}
     if(!verifyRemovalTicket(req.body.ticket,{
-      username:req.user.username,id,signature:impact.signature
+      username:req.user.username,id,signature:impact.signature,action
     },removalSigningKey)){
       return res.status(409).json({error:'Playlist references changed or confirmation expired. Review the updated warning before trying again.'});
     }
-    const upstream=await fetch(MUSIC_QUARANTINE_URL+'/quarantine',{
+    const upstream=await fetch(MUSIC_QUARANTINE_URL+'/'+action,{
       method:'POST',
       headers:{'Content-Type':'application/json','X-Jobbi-Quarantine-Key':MUSIC_QUARANTINE_SECRET},
-      body:JSON.stringify({path:impact.path,confirm:'QUARANTINE'}),
+      body:JSON.stringify({path:impact.path,confirm:permanent?'PERMANENT_DELETE':'QUARANTINE'}),
       signal:AbortSignal.timeout(9000)
     }).catch(()=>null);
-    if(!upstream)return res.status(503).json({error:'NAS quarantine worker is unreachable. No recording was moved.'});
+    if(!upstream)return res.status(503).json({error:'NAS storage worker did not respond. Outcome unknown; check the recording on NAS before retrying.'});
     const outcome=await upstream.json().catch(()=>({}));
-    if(!upstream.ok)return res.status(409).json({error:'NAS quarantine refused the recording: '+String(outcome.error||'Unknown error').slice(0,140)});
+    if(!upstream.ok)return res.status(409).json({error:'NAS storage operation refused: '+String(outcome.error||'Worker may need updating').slice(0,140)});
     if(outcome.ok!==true||outcome.original!==impact.path||
-       typeof outcome.stored!=='string'||!outcome.stored){
-      return res.status(502).json({error:'NAS quarantine returned an unverified result. Inspect the NAS quarantine journal before retrying; do not submit the removal again.'});
+       (permanent?outcome.deleted!==true:typeof outcome.stored!=='string'||!outcome.stored)){
+      return res.status(502).json({error:'NAS storage worker returned an unverified result. Inspect the NAS before retrying.'});
     }
     rate.count++;removalRates.set(key,rate);
     let scanRequested=false;
     try{await subsonic(req.user,'startScan');scanRequested=true}catch{}
     res.setHeader('Cache-Control','private, no-store');
-    res.json({quarantined:true,id,scanRequested,indexingPending:true,
+    res.json({...(permanent?{deleted:true}:{quarantined:true}),id,scanRequested,indexingPending:true,
       playlistEntriesUnchanged:true,
-      message:'NAS audio file moved to recoverable quarantine. '+(scanRequested?
+      message:(permanent?'NAS audio file permanently deleted. ':'NAS audio file moved to recoverable quarantine. ')+(scanRequested?
         'Navidrome rescan requested.':'Automatic Navidrome scan unavailable; ask an administrator to rescan.')+
         ' Playlist and Favorites entries may still display until Navidrome refreshes its index. The app did not delete playlist entries.'});
   }finally{removalLocks.delete(id)}
-}));
-// NAS removal means reversible quarantine, NEVER deleting a file immediately.
+});
+app.post('/api/songs/:id/quarantine',mustAuth,sharedRemoval('quarantine'));
+app.post('/api/songs/:id/delete',mustAuth,sharedRemoval('delete'));
+// Legacy administrator endpoint retains reversible quarantine.
 // A separate opt-in worker owns the writable mount. Normal listeners have no access.
 app.post('/api/admin/songs/:id/quarantine',mustAuth,mustAdmin,route(async(req,res)=>{
   if(!validId(req.params.id))return res.status(400).json({error:'Invalid song identifier'});

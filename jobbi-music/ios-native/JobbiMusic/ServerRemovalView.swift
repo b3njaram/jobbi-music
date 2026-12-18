@@ -32,8 +32,8 @@ struct RemovalImpact: Decodable {
     var attributionStatus: String? = nil
 }
 
-struct QuarantineReceipt: Decodable {
-    let quarantined: Bool
+struct DeletionReceipt: Decodable {
+    let deleted: Bool
     let scanRequested: Bool
     let indexingPending: Bool?
     let playlistEntriesUnchanged: Bool?
@@ -41,7 +41,7 @@ struct QuarantineReceipt: Decodable {
 }
 
 /// Requires a server-issued, short-lived ticket so references are checked
-/// again before a recording is moved to recoverable NAS quarantine.
+/// again before a recording is permanently deleted from NAS storage.
 struct ServerRemovalView: View {
     @EnvironmentObject private var api: JobbiAPI
     @EnvironmentObject private var library: MusicLibrary
@@ -67,14 +67,14 @@ struct ServerRemovalView: View {
                         .foregroundStyle(.red)
                     Text(song.title).font(.headline)
                     Text(song.artist).foregroundStyle(.secondary)
-                    Text("Removing from the server affects every listener, not just your playlist. The recording moves to recoverable NAS quarantine; it is not permanently deleted.")
+                    Text("Removing from the server affects every listener, not just your playlist. The audio file is permanently deleted; Jobbi Music does not create a recovery copy.")
                         .font(.footnote)
                     }.listRowBackground(Color.clear)
                 }.listRowBackground(Color.clear)
                 if let completedMessage {
-                    Section("NAS file move confirmed") {
+                    Section("NAS deletion confirmed") {
                         Group {
-                        Label("Recording moved to recoverable quarantine",
+                        Label("Recording permanently deleted",
                               systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                         Text(completedMessage)
@@ -116,10 +116,10 @@ struct ServerRemovalView: View {
                             .autocorrectionDisabled()
                             .accessibilityIdentifier("confirmServerRemoval")
                         Button(role: .destructive) {
-                            Task { await quarantine(ticket: impact.ticket) }
+                            Task { await deleteRecording(ticket: impact.ticket) }
                         } label: {
-                            if moving { ProgressView("Moving to quarantine…") }
-                            else { Label("Move recording to NAS quarantine", systemImage: "trash") }
+                            if moving { ProgressView("Deleting recording…") }
+                            else { Label("Permanently delete recording", systemImage: "trash") }
                         }
                         .disabled(moving || typed != "REMOVE" || impact.ticket.isEmpty)
                         }.listRowBackground(Color.clear)
@@ -127,7 +127,7 @@ struct ServerRemovalView: View {
                 } else {
                     ContentUnavailableView("Removal unavailable",
                         systemImage: "lock.shield",
-                        description: Text(error ?? "The NAS quarantine worker may be disabled. No song was removed."))
+                        description: Text(error ?? "The NAS storage worker may be disabled or outdated. No deletion was requested."))
                     Button("Retry check") { Task { await load() } }
                 }
                 }.listRowBackground(Color.clear)
@@ -152,7 +152,11 @@ struct ServerRemovalView: View {
         loading = true
         error = nil
         do {
-            impact = try await api.get(route + "/removal-impact")
+            let review: RemovalImpact = try await api.get(route + "/removal-impact?mode=delete")
+            guard review.confirmation == "PERMANENT_DELETE_FROM_SHARED_LIBRARY" else {
+                throw JobbiError.server("Update the NAS backend to enable permanent deletion. Nothing removed.")
+            }
+            impact = review
         } catch {
             impact = nil
             self.error = error.localizedDescription
@@ -160,23 +164,23 @@ struct ServerRemovalView: View {
         loading = false
     }
 
-    private func quarantine(ticket: String) async {
+    private func deleteRecording(ticket: String) async {
         guard typed == "REMOVE" else { return }
         moving = true
         defer { moving = false }
         do {
-            let receipt: QuarantineReceipt = try await api.send(route + "/quarantine", json: [
-                "ticket": ticket, "confirm": "REMOVE_FROM_SHARED_LIBRARY"
+            let receipt: DeletionReceipt = try await api.send(route + "/delete", json: [
+                "ticket": ticket, "confirm": "PERMANENT_DELETE_FROM_SHARED_LIBRARY"
             ])
-            guard receipt.quarantined else {
-                throw JobbiError.server("The NAS did not confirm the audio file was moved. Inspect quarantine before retrying.")
+            guard receipt.deleted else {
+                throw JobbiError.server("The NAS did not confirm permanent audio deletion. Inspect NAS before retrying.")
             }
             let status = receipt.scanRequested
                 ? "Navidrome scan requested."
                 : "Navidrome scan could not be requested. Ask an administrator to scan."
             let explanation = "The song may still appear in Search, playlists or Favorites until Navidrome refreshes its index. The playlist entries themselves were not automatically deleted."
             completedMessage = status + " " + explanation
-            library.message = "NAS file moved to quarantine. " + status + " " + explanation
+            library.message = "NAS audio file permanently deleted. " + status + " " + explanation
             onRemoved?()
             await library.refresh(api: api)
         } catch {

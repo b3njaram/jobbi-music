@@ -77,3 +77,13 @@ test('changing playlist references changes the confirmation signature',async()=>
   }]})});
   assert.notEqual(first.signature,second.signature);
 });
+
+test('permanent deletion requires a separately scoped review ticket',()=>{
+  const secret=crypto.randomBytes(32),args={username:'alice',id:'s1',signature:'hash'};
+  const legacy=makeRemovalTicket(args,secret);
+  const permanent=makeRemovalTicket({...args,action:'delete'},secret);
+  assert.equal(verifyRemovalTicket(legacy,{...args,action:'delete'},secret),false);
+  assert.equal(verifyRemovalTicket(permanent,args,secret),false);
+  assert.equal(verifyRemovalTicket(permanent,{...args,action:'delete'},secret),true);
+  assert.equal(impactForClient({},permanent,'delete').confirmation,'PERMANENT_DELETE_FROM_SHARED_LIBRARY');
+});

@@ -695,7 +695,7 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                 text={
                     Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement=Arrangement.spacedBy(8.dp)){
-                        Text("This moves ${reviews.size} recording(s) to recoverable NAS quarantine. "+
+                        Text("This permanently deletes ${reviews.size} recording(s) from NAS storage. No recovery copy is created. "+
                             "It removes the recording for EVERY listener, not just your playlists.",
                             color=MaterialTheme.colorScheme.error)
                         reviews.forEach { impact ->
@@ -736,7 +736,7 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                     }
                 },
                 confirmButton={TextButton(enabled=removalConfirm=="REMOVE"&&!vm.removalBusy,
-                    onClick=vm::confirmSongRemoval){Text("Move recording(s) to quarantine")}},
+                    onClick=vm::confirmSongRemoval){Text("Permanently delete recording(s)")}},
                 dismissButton={TextButton(onClick=vm::dismissSongRemoval,
                     enabled=!vm.removalBusy){Text("Cancel")}}
             )

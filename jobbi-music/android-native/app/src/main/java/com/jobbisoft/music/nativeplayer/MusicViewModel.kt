@@ -838,8 +838,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             try{
                 val reviewed=mutableListOf<JSONObject>()
                 for(song in unique){
-                    reviewed.add(JobbiApi.getObject("/api/songs/"+
-                        Uri.encode(song.id)+"/removal-impact"))
+                    val impact=JobbiApi.getObject("/api/songs/"+
+                        Uri.encode(song.id)+"/removal-impact?mode=delete")
+                    if(impact.optString("confirmation")!="PERMANENT_DELETE_FROM_SHARED_LIBRARY")
+                        throw JobbiException("Update the NAS backend to enable permanent deletion. Nothing removed.")
+                    reviewed.add(impact)
                 }
                 removalPreviews=reviewed
             }catch(e:Exception){
@@ -855,27 +858,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             removalBusy=true
             error=""
-            var moved=0
+            var deleted=0
             var missingScans=0
             try{
                 for(impact in confirmed){
                     val songId=impact.getJSONObject("song").getString("id")
-                    val result=JobbiApi.post("/api/songs/"+Uri.encode(songId)+"/quarantine",
+                    val result=JobbiApi.post("/api/songs/"+Uri.encode(songId)+"/delete",
                         JSONObject().put("ticket",impact.getString("ticket"))
-                            .put("confirm","REMOVE_FROM_SHARED_LIBRARY"))
-                    if(!result.optBoolean("quarantined"))
-                        throw JobbiException("NAS did not confirm the file move. Inspect quarantine before retrying.")
-                    moved++
+                            .put("confirm","PERMANENT_DELETE_FROM_SHARED_LIBRARY"))
+                    if(!result.optBoolean("deleted"))
+                        throw JobbiException("NAS did not confirm permanent file deletion. Inspect NAS before retrying.")
+                    deleted++
                     if(!result.optBoolean("scanRequested"))missingScans++
                 }
-                message="Confirmed: $moved audio file(s) moved to recoverable NAS quarantine. "+
+                message="Confirmed: $deleted audio file(s) permanently deleted from NAS. "+
                     (if(missingScans>0)"Navidrome scan could not be requested for $missingScans file(s). "
                      else "Navidrome library scan requested. ")+
                     "The song may still APPEAR in playlists, Favorites or Search while Navidrome "+
                     "refreshes its index. The original playlist entries were not automatically removed."
             }catch(e:Exception){
-                error="Moved $moved of ${confirmed.size} recordings. Remaining "+
-                    "recordings were NOT removed: ${e.message}"
+                error="Confirmed deletion of $deleted of ${confirmed.size} recordings. "+
+                    "Check the remaining files on NAS before retrying: ${e.message}"
             }finally{
                 removalPreviews=emptyList()
                 removalBusy=false

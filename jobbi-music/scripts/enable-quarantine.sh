@@ -44,5 +44,5 @@ chmod 600 .env
 docker compose --profile quarantine -f compose.yaml config --quiet
 docker compose --profile quarantine -f compose.yaml up -d jobbi-quarantine
 docker compose -f compose.yaml up -d --build --no-deps jobbi-music
-echo 'Quarantine enabled: only authenticated and verified Jobbi admins can request reversible NAS removal.'
-echo 'Quarantined recordings remain in /volume1/music/.jobbi-quarantine with recovery JSON manifests.'
+echo 'NAS storage worker enabled: authenticated listeners can request reviewed removal. Updated native clients can permanently delete confirmed tracks.'
+echo 'Legacy quarantine recordings remain in /volume1/music/.jobbi-quarantine; new permanent deletion creates no recovery copy.'

@@ -69,12 +69,12 @@ export async function collectRemovalImpact({user,id,subsonic,socialQuery}){
     signature,path:song.path
   };
 }
-export function makeRemovalTicket({username,id,signature},secret,at=Date.now()){
-  const payload=Buffer.from(JSON.stringify({u:username.toLowerCase(),id,s:signature,exp:at+MAX_AGE_MS})).toString('base64url');
+export function makeRemovalTicket({username,id,signature,action='quarantine'},secret,at=Date.now()){
+  const payload=Buffer.from(JSON.stringify({u:username.toLowerCase(),id,s:signature,a:action,exp:at+MAX_AGE_MS})).toString('base64url');
   const mac=crypto.createHmac('sha256',secret).update(payload).digest('base64url');
   return payload+'.'+mac;
 }
-export function verifyRemovalTicket(ticket,{username,id,signature},secret,at=Date.now()){
+export function verifyRemovalTicket(ticket,{username,id,signature,action='quarantine'},secret,at=Date.now()){
   if(typeof ticket!=='string'||ticket.length>2048)return false;
   const parts=ticket.split('.');
   if(parts.length!==2||!parts[0]||!parts[1])return false;
@@ -84,13 +84,13 @@ export function verifyRemovalTicket(ticket,{username,id,signature},secret,at=Dat
   if(provided.length!==expected.length||!crypto.timingSafeEqual(provided,expected))return false;
   try{
     const parsed=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));
-    return parsed.u===username.toLowerCase()&&parsed.id===id&&parsed.s===signature&&
+    return parsed.u===username.toLowerCase()&&parsed.id===id&&parsed.s===signature&&parsed.a===action&&
       Number.isSafeInteger(parsed.exp)&&parsed.exp>=at&&parsed.exp<=at+MAX_AGE_MS;
   }catch{return false}
 }
-export function impactForClient(impact,ticket){
+export function impactForClient(impact,ticket,action='quarantine'){
   const {song,references,referenceCount,hiddenPrivateCount,incompleteScope,warning}=impact;
   return {song,references,referenceCount,hiddenPrivateCount,incompleteScope,warning,ticket,
     ...(impact.attributionStatus?{downloadedBy:impact.downloadedBy||null,attributionStatus:impact.attributionStatus}:{}),
-    confirmation:'REMOVE_FROM_SHARED_LIBRARY'};
+    confirmation:action==='delete'?'PERMANENT_DELETE_FROM_SHARED_LIBRARY':'REMOVE_FROM_SHARED_LIBRARY'};
 }
