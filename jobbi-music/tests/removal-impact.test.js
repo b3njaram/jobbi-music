@@ -87,3 +87,27 @@ test('permanent deletion requires a separately scoped review ticket',()=>{
   assert.equal(verifyRemovalTicket(permanent,{...args,action:'delete'},secret),true);
   assert.equal(impactForClient({},permanent,'delete').confirmation,'PERMANENT_DELETE_FROM_SHARED_LIBRARY');
 });
+
+
+test('normal listener with virtual or omitted Subsonic path uses only exact indexed path and file identity',async()=>{
+  const deps=fixtures({playlists:[],social:[]});
+  const inspect=async fingerprint=>collectRemovalImpact({user,id:'s1',...deps,
+    subsonic:async(u,name,args)=>name==='getSong'?{song:{id:'s1',title:'Different metadata'}}:deps.subsonic(u,name,args),
+    resolveRecording:async id=>{assert.equal(id,'s1');return {path:'Real folder/Actual filename.flac',fingerprint}}});
+  const first=await inspect('a'.repeat(64));
+  assert.equal(first.path,'Real folder/Actual filename.flac');
+  assert.notEqual(first.signature,(await inspect('b'.repeat(64))).signature);
+});
+test('only explicit inaccessible foreign private playlists are outside review scope',async()=>{
+  const deps=fixtures({playlists:[{id:'other',owner:'bob',public:false}],social:[]});
+  const subsonic=async(u,name,args)=>{
+    if(name==='getPlaylist')throw Object.assign(Error('not found'),{subsonicCode:70});
+    return deps.subsonic(u,name,args);
+  };
+  const impact=await collectRemovalImpact({user,id:'s1',...deps,subsonic});
+  assert.equal(impact.incompleteScope,true);
+  assert.equal(impact.references.length,0);
+  assert.doesNotMatch(JSON.stringify(impactForClient(impact,'ticket')),/"other"|bob/i);
+  await assert.rejects(collectRemovalImpact({user,id:'s1',...deps,
+    subsonic:async(u,name,args)=>name==='getPlaylist'?Promise.reject(Object.assign(Error('invalid credentials'),{subsonicCode:40})):deps.subsonic(u,name,args)}),/invalid credentials/);
+});

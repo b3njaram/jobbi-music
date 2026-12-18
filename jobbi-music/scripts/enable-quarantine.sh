@@ -8,7 +8,12 @@ set -eu
 APP=/volume1/docker/jobbi-music-source/jobbi-music
 cd "$APP"
 [ -f .env ] || { echo 'Missing local .env. Set up Jobbi Music first.'; exit 1; }
-[ -d /volume1/music ] || { echo 'Missing /volume1/music'; exit 1; }
+music_dir="$(sed -n 's/^MUSIC_LIBRARY_DIR=//p' .env | tail -n 1)"
+nav_data="$(sed -n 's/^NAVIDROME_DATA_DIR=//p' .env | tail -n 1)"
+music_dir="${music_dir:-/volume1/music}"
+nav_data="${nav_data:-/volume1/docker/navidrome}"
+[ -d "$music_dir" ] || { echo 'Missing music library'; exit 1; }
+[ -f "$nav_data/navidrome.db" ] || { echo 'Missing Navidrome database; set NAVIDROME_DATA_DIR in .env'; exit 1; }
 uid="$(sed -n 's/^QUARANTINE_UID=//p' .env | tail -n 1)"
 gid="$(sed -n 's/^QUARANTINE_GID=//p' .env | tail -n 1)"
 uid="${uid:-1000}"
@@ -20,9 +25,9 @@ if [ "$uid" = 0 ];then
 fi
 # Test share access before changing configuration. No music files are touched.
 if ! docker run --rm --user "$uid:$gid" --entrypoint sh \
-  -v /volume1/music:/music:rw node:22-alpine -c 'test -r /music && test -w /music';then
-  echo 'The dedicated worker account cannot write /volume1/music.'
-  echo 'Grant this UID read/write access through Synology DSM shared-folder ACL first.'
+  -v "$music_dir:/music:rw" -v "$nav_data:/navidrome-data:ro" node:22-alpine -c 'test -r /music && test -w /music && test -x /music && test -r /navidrome-data/navidrome.db';then
+  echo 'The dedicated worker cannot write the music root or read the Navidrome database.'
+  echo 'Grant the dedicated UID only necessary music-directory write/search and database read access. Do not make the share world-writable.'
   exit 1
 fi
 setenv(){
@@ -46,3 +51,4 @@ docker compose --profile quarantine -f compose.yaml up -d jobbi-quarantine
 docker compose -f compose.yaml up -d --build --no-deps jobbi-music
 echo 'NAS storage worker enabled: authenticated listeners can request reviewed removal. Updated native clients can permanently delete confirmed tracks.'
 echo 'Legacy quarantine recordings remain in /volume1/music/.jobbi-quarantine; new permanent deletion creates no recovery copy.'
+

@@ -11,19 +11,32 @@ const json=async(user,name,args,subsonic)=>subsonic(user,name,args);
  * No server can assert that another user's private Navidrome playlist is empty.
  * Treat partial checks and unavailable reference stores as blockers, not "safe".
  */
-export async function collectRemovalImpact({user,id,subsonic,socialQuery}){
+export async function collectRemovalImpact({user,id,subsonic,socialQuery,resolveRecording}){
   const {song}=await json(user,'getSong',{id},subsonic);
-  if(!song || song.id!==id || typeof song.path!=='string' || !song.path)
+  if(!song || song.id!==id)
     throw new Error('The recording could not be verified in your library.');
   const data=await json(user,'getPlaylists',{},subsonic);
-  const playlists=data.playlists?.playlist||[];
+  if(!data.playlists)throw new Error('Navidrome playlist listing unavailable');
+  const playlists=data.playlists.playlist||[];
   if(!Array.isArray(playlists)||playlists.length>MAX_NAVIDROME_PLAYLISTS)
     throw new Error('Too many accessible Navidrome playlists to inspect safely.');
   const personal=[];
+  const inaccessible=[];
   for(let start=0;start<playlists.length;start+=8){
     const batch=await Promise.all(playlists.slice(start,start+8).map(async p=>{
       if(!p?.id)throw new Error('Incomplete Navidrome playlist metadata');
-      const result=await json(user,'getPlaylist',{id:p.id},subsonic);
+      let result;
+      try{result=await json(user,'getPlaylist',{id:p.id},subsonic)}
+      catch(e){
+        // A leaked/listed private playlist owned by another user is outside the
+        // listener's visibility. Only accept an explicit authorization/not-found
+        // response for this case, never an authentication or transport failure.
+        if([50,70].includes(e.subsonicCode)&&p.public!==true&&typeof p.owner==='string'&&
+          p.owner.toLowerCase()!==user.username.toLowerCase()){
+          inaccessible.push(p.id);return null;
+        }
+        throw e;
+      }
       if(!result.playlist||!Array.isArray(result.playlist.entry||[]))
         throw new Error('Could not check every accessible playlist');
       if(!(result.playlist.entry||[]).some(t=>t.id===id))return null;
@@ -43,7 +56,9 @@ export async function collectRemovalImpact({user,id,subsonic,socialQuery}){
   if(!Array.isArray(rs.rows)||rs.rows.length>MAX_SOCIAL_REFERENCES)
     throw new Error('Too many social playlist references to inspect safely.');
   const starData=await json(user,'getStarred2',{},subsonic);
-  const personalStars=starData.starred2?.song||[];
+  if(!starData.starred2)throw new Error('Favorites listing unavailable');
+  const personalStars=starData.starred2.song||[];
+  if(!Array.isArray(personalStars))throw new Error('Incomplete Favorites metadata');
   const favorited=Array.isArray(personalStars)&&personalStars.some(t=>t.id===id);
   if(favorited)personal.push({kind:'favorites',id:'favorites',name:'Favorites',
     owner:user.username,own:true,private:true,restricted:false});
@@ -56,7 +71,11 @@ export async function collectRemovalImpact({user,id,subsonic,socialQuery}){
   });
   const references=[...personal,...social];
   // The signature must include all known internal IDs even when output is redacted.
-  const signature=hash({path:song.path,
+  const recording=resolveRecording?await resolveRecording(id):{path:song.path,fingerprint:null};
+  if(!recording||typeof recording.path!=='string'||!recording.path)
+    throw new Error('The recording path could not be verified.');
+  const signature=hash({path:recording.path,fingerprint:recording.fingerprint,
+    inaccessible:inaccessible.sort(),
     refs:[...personal.map(p=>p.kind+':'+p.id+':'+p.owner+':'+p.name),
       ...rs.rows.map(p=>'social:'+p.id+':'+p.owner+':'+p.title+':'+p.visibility)].sort()});
   return {
@@ -66,7 +85,7 @@ export async function collectRemovalImpact({user,id,subsonic,socialQuery}){
     hiddenPrivateCount:references.filter(p=>p.restricted).length,
     incompleteScope:true,
     warning:'This recording is shared across the NAS. Other users may have it in private Navidrome playlists that cannot be inspected. Removing it can break their playlists and Favorites.',
-    signature,path:song.path
+    signature,path:recording.path,fingerprint:recording.fingerprint
   };
 }
 export function makeRemovalTicket({username,id,signature,action='quarantine'},secret,at=Date.now()){
@@ -94,3 +113,4 @@ export function impactForClient(impact,ticket,action='quarantine'){
     ...(impact.attributionStatus?{downloadedBy:impact.downloadedBy||null,attributionStatus:impact.attributionStatus}:{}),
     confirmation:action==='delete'?'PERMANENT_DELETE_FROM_SHARED_LIBRARY':'REMOVE_FROM_SHARED_LIBRARY'};
 }
+

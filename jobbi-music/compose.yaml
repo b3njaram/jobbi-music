@@ -49,9 +49,12 @@ services:
     environment:
       PORT: "3137"
       MUSIC_ROOT: /music
+      NAVIDROME_DB_PATH: /navidrome-data/navidrome.db
+      NAVIDROME_LIBRARY_PATH: ${NAVIDROME_LIBRARY_PATH:-/music}
       MUSIC_QUARANTINE_SECRET: ${MUSIC_QUARANTINE_SECRET:-}
     volumes:
-      - /volume1/music:/music:rw
+      - ${MUSIC_LIBRARY_DIR:-/volume1/music}:/music:rw
+      - ${NAVIDROME_DATA_DIR:-/volume1/docker/navidrome}:/navidrome-data:ro
       - ./server/music-quarantine-agent.mjs:/worker/music-quarantine-agent.mjs:ro
     read_only: true
     tmpfs:
@@ -132,4 +135,5 @@ services:
 volumes:
   jobbi-storage-stats: {}
   jobbi-social-data: {}
+
 
