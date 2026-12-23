@@ -8,6 +8,7 @@ import NowPlaying from './NowPlaying.jsx';
 import PlaylistTools from './PlaylistTools.jsx';
 import PlaylistTransfer from './PlaylistTransfer.jsx';
 import {preferredDuration,cappedPosition,progressPercent,endedTooEarly,listenThresholdSeconds} from './player-math.js';
+import {restoreStream,expectedEnd} from './player-recovery.js';
 import './nowplaying.css';
 import {prepareImageUpload} from './image-upload.js';
 import {enqueueNext,enqueueLast,reorderUpcoming,removeUpcoming,clearUpcoming,nextQueueIndex} from './play-queue.js';
@@ -365,7 +366,7 @@ function App() {
   const [weatherDraft,setWeatherDraft]=useState(weatherCity);
   const activeAudioTrack=useRef(null);
   const userInitiatedPlay=useRef(null);
-  const earlyEndRecovery=useRef({id:null,attempted:false});
+  const playback=useRef({id:null,quality:null,position:0,attempted:false,task:null,blocked:false,wantsPlay:false});
   const listened=useRef({id:null,lastTick:0,elapsed:0,playing:false,counted:false});
   const restoredPauseId=useRef(null);
   const androidApp=isNativeAndroid();
@@ -431,6 +432,7 @@ function App() {
     if(!sleepUntil)return;
     const check=()=>{
       if(Date.now()<sleepUntil)return;
+      playback.current.wantsPlay=false;
       audio.current?.pause();
       setPlaying(false);
       setSleepUntil(0);
@@ -496,27 +498,69 @@ function App() {
     }catch(e){setError(e.message)}finally{setLibraryLoading(false)}
   };
   useEffect(()=>{if(!audio.current)return;audio.current.volume=volume;},[volume,user]);
-  useEffect(()=>{if(!audio.current||!currentTrack)return;
-    const a=audio.current,src=`/api/stream/${encodeURIComponent(currentTrack.id)}?quality=${quality}`;
-    const sameTrack=activeAudioTrack.current===currentTrack.id;
-    const pos=sameTrack?a.currentTime:0;
-    const shouldPlay=!sameTrack||!a.paused;
-    if(a.getAttribute('src')!==src){
-      a.src=src;
-      if(pos>0&&Number.isFinite(pos))a.addEventListener('loadedmetadata',()=>{try{a.currentTime=pos}catch{}},{once:true});
-      a.load();
-    }
-    // Direct song clicks already call play() synchronously with browser user activation.
-    const startedFromClick=userInitiatedPlay.current===currentTrack.id;
-    userInitiatedPlay.current=null;
-    const shouldRemainPaused=restoredPauseId.current===currentTrack.id&&
-      activeAudioTrack.current===null&&!startedFromClick;
-    if(shouldRemainPaused)restoredPauseId.current=null;
-    if(shouldPlay&&!shouldRemainPaused&&!startedFromClick)a.play().then(()=>setPlaying(true)).catch(err=>{
-      setPlaying(false);setError('Unable to play this track: '+(err?.message||'Check browser audio permissions.'));
+  const startAudio=(element,state)=>{
+    if(state.task||state.blocked||!state.wantsPlay)return;
+    const attempt=state.playAttempt=(state.playAttempt||0)+1;
+    element.play().then(()=>{
+      if(playback.current===state&&state.playAttempt===attempt&&state.wantsPlay&&!state.task){setPlaying(true);setError('');}
+    }).catch(err=>{
+      if(playback.current!==state||state.playAttempt!==attempt||state.task||!state.wantsPlay)return;
+      if(element.error){recoverInterrupted(element);return;}
+      state.wantsPlay=false;setPlaying(false);
+      setError('Unable to play this track: '+(err?.message||'Check browser audio permissions.'));
     });
-    activeAudioTrack.current=currentTrack.id;
-    if(!sameTrack){listened.current={id:currentTrack.id,lastTick:performance.now(),elapsed:0,playing:!a.paused,counted:false};earlyEndRecovery.current={id:currentTrack.id,attempted:false};setPosition(0);setLength(preferredDuration(currentTrack.duration,a.duration));}
+  };
+  const replaceAt=async(element,state,src,position)=>{
+    state.task?.abort();
+    state.playAttempt=(state.playAttempt||0)+1;
+    const controller=new AbortController();
+    state.task=controller;state.blocked=false;state.position=position;
+    setPosition(position);setPlaying(state.wantsPlay);
+    try{
+      const actual=await restoreStream(element,src,position,{signal:controller.signal});
+      if(playback.current!==state||state.task!==controller)return;
+      state.task=null;state.position=actual;
+      setPosition(actual);
+      if(state.wantsPlay)startAudio(element,state);
+    }catch{
+      if(playback.current!==state||state.task!==controller)return;
+      state.task=null;state.blocked=true;state.wantsPlay=false;
+      element.pause();setPlaying(false);
+      setError('Could not resume at the saved position. Playback stopped to prevent restarting the song. Press Play to retry.');
+    }
+  };
+  const newPlayback=(id,requestedQuality,wantsPlay)=>{
+    playback.current.task?.abort();
+    const state={id,quality:requestedQuality,position:0,attempted:false,task:null,blocked:false,wantsPlay};
+    playback.current=state;
+    return state;
+  };
+  useEffect(()=>{
+    const a=audio.current;
+    if(!a||!currentTrack){playback.current.task?.abort();return;}
+    const id=currentTrack.id,src=`/api/stream/${encodeURIComponent(id)}?quality=${quality}`;
+    const clicked=userInitiatedPlay.current===id;
+    userInitiatedPlay.current=null;
+    const sameTrack=activeAudioTrack.current===id;
+    const state=playback.current;
+    if(clicked){
+      activeAudioTrack.current=id;
+    }else if(sameTrack&&state.id===id&&state.quality!==quality){
+      const pos=state.task||state.blocked?state.position:Math.max(state.position,a.currentTime||0);
+      const pending=newPlayback(id,quality,state.wantsPlay);
+      if(pos>0)replaceAt(a,pending,src,pos);
+      else{a.src=src;a.load();startAudio(a,pending);}
+    }else if(!sameTrack||state.id!==id){
+      const paused=restoredPauseId.current===id;
+      restoredPauseId.current=null;
+      const pending=newPlayback(id,quality,!paused);
+      activeAudioTrack.current=id;
+      a.src=src;a.load();startAudio(a,pending);
+    }
+    if(!sameTrack||clicked){
+      listened.current={id,lastTick:performance.now(),elapsed:0,playing:!a.paused,counted:false};
+      setPosition(0);setLength(preferredDuration(currentTrack.duration,a.duration));
+    }
   },[currentTrack?.id,quality]);
   useEffect(()=>{
     if(!currentTrack||!nowPlayingOpen||nowPlayingMode!=='lyrics')return;
@@ -543,12 +587,12 @@ function App() {
       });
     }
     const handlers={
-      play:()=>audio.current?.play().then(()=>setPlaying(true)).catch(()=>setPlaying(false)),
-      pause:()=>{audio.current?.pause();setPlaying(false);},
+      play:()=>resumeAudio(),
+      pause:()=>pauseAudio(),
       // Advertise previous/next tracks instead of podcast-style +/-10 seconds.
       previoustrack:()=>{if(queue.length)setCurrentIndex(i=>(i-1+queue.length)%queue.length);},
       nexttrack:()=>next(),
-      seekto:({seekTime})=>{if(audio.current&&Number.isFinite(seekTime))audio.current.currentTime=Math.max(0,seekTime);}
+      seekto:({seekTime})=>{if(Number.isFinite(seekTime))seekTo(seekTime);}
     };
     // Explicitly remove old skip handlers installed by earlier versions.
     for(const action of ['seekbackward','seekforward']){try{session.setActionHandler(action,null);}catch{}}
@@ -563,18 +607,15 @@ function App() {
     const track=tracks?.[index];if(!track?.id)return;
     const element=audio.current;
     if(element){
-      // play() must run inside the user's click/tap; useEffect can be blocked by autoplay policies.
+      // Keep user activation for browsers that block asynchronous autoplay.
       const src=`/api/stream/${encodeURIComponent(track.id)}?quality=${quality}`;
+      const state=newPlayback(track.id,quality,true);
       if(element.getAttribute('src')!==src){element.src=src;element.load();}
-      else if(currentTrack?.id===track.id){
-        try{element.currentTime=0}catch{}
-        listened.current={id:track.id,lastTick:performance.now(),elapsed:0,
-          playing:false,counted:false};
-      }
+      else{try{element.currentTime=0}catch{}}
+      listened.current={id:track.id,lastTick:performance.now(),elapsed:0,playing:false,counted:false};
       userInitiatedPlay.current=track.id!==currentTrack?.id?track.id:null;
-      element.play().then(()=>{setPlaying(true);setError('')}).catch(err=>{
-        setPlaying(false);setError('Unable to play this track: '+(err?.message||'Check browser audio permissions.'));
-      });
+      setPosition(0);
+      startAudio(element,state);
     }
     setQueue(tracks);setCurrentIndex(index);
   };
@@ -596,10 +637,11 @@ function App() {
   const next=()=>{
     if(!queue.length)return;
     const following=nextQueueIndex(queue,currentIndex);
-    if(following<0){audio.current?.pause();setPlaying(false);return;}
+    if(following<0){pauseAudio();return;}
+    if(queue[following]?.id===currentTrack?.id){playTracks(queue,following);return;}
     setCurrentIndex(following);
   };
-  const prev=()=>{if(!queue.length)return;if(audio.current?.currentTime>3){audio.current.currentTime=0;return;}setCurrentIndex(i=>Math.max(0,i-1))};
+  const prev=()=>{if(!queue.length)return;if((playback.current.position||audio.current?.currentTime)>3){seekTo(0);return;}setCurrentIndex(i=>Math.max(0,i-1))};
   const toggleShuffle=()=>{
     if(!shuffle&&currentIndex>=0){
       setQueue(old=>{
@@ -613,14 +655,41 @@ function App() {
   const changeQuality=value=>{setQuality(value);try{localStorage.setItem('jobbi-quality',value)}catch{}};
   const saveOffline=track=>nativeCommand('download',{track:{id:track.id,title:track.title||track.name,artist:track.artist,album:track.album,suffix:track.suffix||'mp3'},quality});
   const openNowPlaying=(mode='artwork')=>{if(!currentTrack)return;setNowPlayingMode(mode);setNowPlayingOpen(true);};
-  const toggle=()=>{if(!audio.current||!currentTrack)return;if(audio.current.paused)audio.current.play().then(()=>setPlaying(true)).catch(()=>{});else{audio.current.pause();setPlaying(false);}};
-  const seekTo=seconds=>{if(!audio.current||!currentTrack)return;
+  const pauseAudio=()=>{
+    playback.current.wantsPlay=false;
+    audio.current?.pause();setPlaying(false);
+  };
+  const resumeAudio=()=>{
+    const state=playback.current,a=audio.current;
+    if(!a||!currentTrack||state.id!==currentTrack.id)return;
+    state.wantsPlay=true;
+    if(state.task){setPlaying(true);return;}
+    if(state.blocked){
+      const src=a.getAttribute('src');
+      if(src){setPlaying(true);replaceAt(a,state,src,state.position);}
+      return;
+    }
+    startAudio(a,state);
+  };
+  const toggle=()=>{
+    const state=playback.current;
+    if(!audio.current||!currentTrack)return;
+    if(state.wantsPlay&&!state.blocked)pauseAudio();else resumeAudio();
+  };
+  const seekTo=seconds=>{
+    const a=audio.current,state=playback.current;
+    if(!a||!currentTrack||state.id!==currentTrack.id)return;
     const target=cappedPosition(seconds,length);
-    try{audio.current.currentTime=target;setPosition(target);}
+    if(state.task||state.blocked){
+      const src=a.getAttribute('src');
+      if(src)replaceAt(a,state,src,target);
+      return;
+    }
+    try{a.currentTime=target;state.position=target;setPosition(target);}
     catch{setError('Seeking is not supported by this stream. Try Original quality.');}
   };
   const trackListen=(element,{reset=false}={})=>{
-    if(!currentTrack?.id||!element)return;
+    if(!currentTrack?.id||!element||playback.current.task||playback.current.blocked||playback.current.id!==currentTrack.id)return;
     const now=performance.now();
     const previous=listened.current;
     if(previous.id!==currentTrack.id||reset){
@@ -638,28 +707,32 @@ function App() {
         timezoneOffsetMinutes:new Date().getTimezoneOffset()}).catch(()=>{});
     }
   };
-  const handleAudioEnded=e=>{
-    if(!currentTrack)return;
-    const player=e.currentTarget,expected=preferredDuration(currentTrack.duration,player.duration);
-    if(endedTooEarly(player.currentTime,expected)){
-      if(earlyEndRecovery.current.id!==currentTrack.id)earlyEndRecovery.current={id:currentTrack.id,attempted:false};
-      if(!earlyEndRecovery.current.attempted){
-        earlyEndRecovery.current.attempted=true;
-        const resume=Math.max(0,player.currentTime-2),id=currentTrack.id;
-        player.addEventListener('loadedmetadata',()=>{
-          if(activeAudioTrack.current!==id)return;
-          try{player.currentTime=resume;}catch{}
-          player.play().then(()=>setPlaying(true)).catch(()=>setPlaying(false));
-        },{once:true});
-        player.src=`/api/stream/${encodeURIComponent(id)}?quality=original&recovery=1`;
-        player.load();
-        return;
-      }
-      setPlaying(false);setError('This song ended early even after retrying the original recording. Check the NAS source file.');
-      return;
+  const recoverInterrupted=(player)=>{
+    const state=playback.current;
+    if(!currentTrack||state.id!==currentTrack.id||state.task||state.blocked)return;
+    const position=Math.max(state.position,Number.isFinite(player.currentTime)?player.currentTime:0);
+    state.position=position;
+    if(!state.attempted&&state.wantsPlay){
+      state.attempted=true;
+      listened.current.playing=false;
+      listened.current.lastTick=performance.now();
+      const src=`/api/stream/${encodeURIComponent(state.id)}?quality=original&recovery=${Date.now()}`;
+      replaceAt(player,state,src,position);
+    }else{
+      state.blocked=true;pauseAudio();setPosition(position);
+      setError('Playback was interrupted. Press Play to retry from the saved position.');
     }
-    // Qualified play was already reported once by real elapsed listening time.
-    if(repeat){trackListen(player,{reset:true});player.currentTime=0;player.play().then(()=>setPlaying(true)).catch(()=>setPlaying(false));}
+  };
+  const handleAudioEnded=e=>{
+    const player=e.currentTarget,state=playback.current;
+    if(!currentTrack||state.id!==currentTrack.id||state.task||state.blocked||!player.ended)return;
+    const expected=expectedEnd(currentTrack.duration,player.duration);
+    if(endedTooEarly(Math.max(state.position,player.currentTime),expected)){
+      recoverInterrupted(player);return;
+    }
+    // An actual end alone advances the queue or honors repeat.
+    if(!state.wantsPlay)return;
+    if(repeat){trackListen(player,{reset:true});state.position=0;state.attempted=false;player.currentTime=0;startAudio(player,state);}
     else next();
   };
   const favorite=async item=>{
@@ -674,7 +747,7 @@ function App() {
   };
   const logout=async()=>{
     await post('/api/logout',{}).catch(()=>{});
-    audio.current?.pause();
+    pauseAudio();newPlayback(null,null,false);activeAudioTrack.current=null;
     if(user?.username){try{localStorage.removeItem('jobbi-play-queue-v1:'+user.username.toLowerCase())}catch{}}
     changeSleepTimer(0);setCurrentIndex(-1);setQueue([]);setQueueReadyFor('');setUser(null);
   };
@@ -1176,12 +1249,26 @@ function App() {
     {quarantineNotice&&<div className="import-notice" role="status"><Check size={17}/><span>{trUi(quarantineNotice)}</span>
       <button type="button" className="icon-button" onClick={()=>setQuarantineNotice('')} aria-label={trUi("Dismiss NAS removal notice")}><X size={16}/></button></div>}{main}<footer className="page-footer">JOBBI MUSIC <span>·</span> {trUi("YOUR LIBRARY, REIMAGINED.")}</footer></main></div>
     <audio ref={audio}
-      onTimeUpdate={e=>{setPosition(Number.isFinite(e.currentTarget.currentTime)?e.currentTarget.currentTime:0);trackListen(e.currentTarget)}}
-      onPlay={e=>trackListen(e.currentTarget)} onPause={e=>trackListen(e.currentTarget)}
+      onTimeUpdate={e=>{
+        const a=e.currentTarget,state=playback.current;
+        if(state.task||state.blocked||state.id!==currentTrack?.id)return;
+        if(Number.isFinite(a.currentTime)){
+          // Error/EOF can reset the media clock. Do not lose the checkpoint.
+          if(!a.error&&!a.ended&&!a.seeking){
+            if(state.wantsPlay&&state.position>5&&a.currentTime<1){recoverInterrupted(a);return;}
+            state.position=a.currentTime;
+          }
+          setPosition(a.error||a.ended?Math.max(state.position,a.currentTime):a.currentTime);
+        }
+        trackListen(a);
+      }}
+      onPlay={e=>{if(!playback.current.task&&!playback.current.blocked){setPlaying(true);trackListen(e.currentTarget);}}}
+      onPause={e=>{if(!playback.current.task){setPlaying(false);trackListen(e.currentTarget);}}}
       onSeeking={e=>trackListen(e.currentTarget)}
       onLoadedMetadata={e=>setLength(preferredDuration(currentTrack?.duration,e.currentTarget.duration))}
       onDurationChange={e=>setLength(preferredDuration(currentTrack?.duration,e.currentTarget.duration))}
-      onEnded={e=>{trackListen(e.currentTarget);handleAudioEnded(e)}} onError={e=>{setPlaying(false);if(e.currentTarget.error&&currentTrack)setError('Playback failed. Check the track format or connection, then try again.')}}/>
+      onEnded={e=>{trackListen(e.currentTarget);handleAudioEnded(e)}}
+      onError={e=>{if(e.currentTarget.error)recoverInterrupted(e.currentTarget);}}/>
     <div className={`player ${currentTrack?'player-active':''} ${playing?'player-playing':'player-paused'}`}><div className="player-song"><button className="player-open" aria-label={currentTrack?'Open now playing for '+currentTrack.title:'Nothing playing'} onClick={()=>openNowPlaying()} disabled={!currentTrack}><Art item={currentTrack} size="small"/>{currentTrack&&<span className="jobbi-mini-viz" aria-hidden="true"><i/><i/><i/><i/></span>}<div className="player-song-text"><strong>{currentTrack?.title||'Nothing playing yet'}</strong><span>{currentTrack?.artist||'Your soundtrack starts here'}</span></div></button>{currentTrack&&androidApp&&<button className="icon-button" title={trUi("Download this song to Android")} onClick={()=>saveOffline(currentTrack)}><ArrowDownToLine size={18}/></button>}{currentTrack&&<button className="icon-button queue-mobile-open" aria-label={trUi("Open queue")} title={trUi("Up Next")} onClick={()=>setPanel('queue')}><ListMusic size={18}/></button>}{currentTrack&&<button className={`icon-button ${starred.has(currentTrack.id)?'hearted':''}`} onClick={()=>favorite(currentTrack).catch(()=>{})} aria-label={trUi("Favorite current song")} aria-pressed={starred.has(currentTrack.id)} title={trUi("Favorite")}><Heart size={18} fill={starred.has(currentTrack.id)?'currentColor':'none'}/></button>}</div>
     <div className="player-center"><div className="playback-controls"><button className={`icon-button ${shuffle?'control-on':''}`} onClick={toggleShuffle} title={trUi("Shuffle upcoming tracks")}><Shuffle size={16}/></button><button className="icon-button player-previous" title={trUi("Previous song")} aria-label={trUi("Previous song")} onClick={prev} disabled={!currentTrack}><SkipBack size={19} fill="currentColor"/></button><button className="play-round" onClick={toggle} disabled={!currentTrack}>{playing?<Pause size={18} fill="currentColor"/>:<Play size={18} fill="currentColor"/>}</button><button className="icon-button player-next" title={trUi("Next song")} aria-label={trUi("Next song")} onClick={next} disabled={!currentTrack}><SkipForward size={19} fill="currentColor"/></button><button className={`icon-button ${repeat?'control-on':''}`} onClick={()=>setRepeat(v=>!v)} title={trUi("Repeat")}><Repeat2 size={16}/></button></div><div className="seek"><small>{duration(position)}</small><input aria-label={trUi("Seek in song")} type="range" min="0" max={Math.max(length,1)} step=".1" value={cappedPosition(position,length)} style={{'--seek-progress':progressPercent(position,length)+'%'}} onChange={e=>seekTo(Number(e.target.value))} disabled={!currentTrack||!length}/><small>{duration(length)}</small></div></div>
     <div className="player-extras"><button className={`icon-button ${panel==='lyrics'?'control-on':''}`} title={trUi("Lyrics")} onClick={()=>openNowPlaying('lyrics')} disabled={!currentTrack}><Mic2 size={18}/></button><button className={`icon-button ${panel==='queue'?'control-on':''}`} title={trUi("Queue")} aria-label={trUi("Open queue")} onClick={()=>setPanel(panel==='queue'?null:'queue')}><ListMusic size={19}/></button><Volume2 size={18}/><input type="range" min="0" max="1" step=".01" value={volume} onChange={e=>setVolume(Number(e.target.value))} aria-label={trUi("Volume")}/></div></div>
