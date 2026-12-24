@@ -313,7 +313,7 @@ fun NativeInvidiousResults(state:InvidiousUiState) {
                     Text("I have permission to obtain and store this recording.",
                         style=MaterialTheme.typography.bodySmall)
                 }
-                Text("The server applies its storage, duplicate and daily import limits.",
+                Text("Available captions are saved as synced lyrics. The library updates automatically after importing.",
                     style=MaterialTheme.typography.bodySmall)
             }},
             confirmButton={Button(
@@ -322,7 +322,7 @@ fun NativeInvidiousResults(state:InvidiousUiState) {
                     requestBusy=true
                     try {
                         state.queue(video,title,artist)
-                        feedback="Invidious audio import queued on your NAS."
+                        feedback="Import queued. Your library will update automatically after indexing."
                         selected=null
                     }catch(e:Exception){
                         feedback=e.message?:"Invidious import failed"

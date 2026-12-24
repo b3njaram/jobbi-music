@@ -50,7 +50,7 @@ final class MusicLibrary: ObservableObject {
     @Published var message: String?
 
     func refresh(api: JobbiAPI) async {
-        guard api.user != nil else { return }
+        guard api.user != nil, !busy else { return }
         busy = true
         defer { busy = false }
         async let homeReq: HomeResponse = api.get("/api/home")
@@ -61,14 +61,15 @@ final class MusicLibrary: ObservableObject {
         // One unavailable NAS endpoint must not hide playlists or disable
         // offline downloads for an otherwise authenticated listener.
         do { playlists = try await playlistsReq }
-        catch { problems.append("Playlists: " + error.localizedDescription) }
+        catch { if !JobbiAPI.isCancellation(error) { problems.append("Playlists: " + error.localizedDescription) } }
         do { home = try await homeReq }
-        catch { problems.append("Listen Now: " + error.localizedDescription) }
+        catch { if !JobbiAPI.isCancellation(error) { problems.append("Listen Now: " + error.localizedDescription) } }
         do { favorites = try await favoritesReq.song ?? [] }
-        catch { problems.append("Favorites: " + error.localizedDescription) }
+        catch { if !JobbiAPI.isCancellation(error) { problems.append("Favorites: " + error.localizedDescription) } }
         do { albums = try await albumsReq.albums }
-        catch { problems.append("Albums: " + error.localizedDescription) }
-        if !problems.isEmpty { message = problems.joined(separator: "\n") }
+        catch { if !JobbiAPI.isCancellation(error) { problems.append("Albums: " + error.localizedDescription) } }
+        guard !Task.isCancelled else { return }
+        if !problems.isEmpty { message = problems.count == 1 ? problems[0] : "Some library sections could not refresh. Try refreshing again when the server is reachable." }
         await refreshRecommendations(api: api)
     }
 
@@ -79,7 +80,7 @@ final class MusicLibrary: ObservableObject {
         let query = "/api/recommendations?timezoneOffsetMinutes=\(offset)"
             + (city.isEmpty ? "" : "&city=" + JobbiAPI.encode(city))
         do { recommendations = try await api.get(query) }
-        catch { message = "Recommendations unavailable: \(error.localizedDescription)" }
+        catch { if !Task.isCancelled && !JobbiAPI.isCancellation(error) { message = "Recommendations unavailable: \(error.localizedDescription)" } }
     }
 
     func toggleFavorite(_ song: Song, api: JobbiAPI) async {
@@ -194,8 +195,8 @@ struct RootView: View {
             CarPlayMusicCoordinator.shared.install(
                 api: api, library: library, player: player, offline: offline)
             if api.user == nil { await api.restore() }
-            if api.user != nil { await initializeSession() }
             restoring = false
+            if api.user != nil { await initializeSession() }
         }
     }
 
@@ -216,11 +217,11 @@ struct RootView: View {
     private func initializeSession() async {
         if let username = api.user?.username {
             offline.configure(server: api.server, username: username)
-            await library.refresh(api: api)
+            Task { @MainActor in
+                await library.refresh(api: api)
+                await CarPlayMusicCoordinator.shared.refresh()
+            }
         }
-        // If CarPlay is already connected, reflect restored playlists and
-        // account changes without waiting for the vehicle to reconnect.
-        await CarPlayMusicCoordinator.shared.refresh()
     }
 }
 

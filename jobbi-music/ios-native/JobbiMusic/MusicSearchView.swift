@@ -20,6 +20,8 @@ struct MusicSearchView: View {
     @State private var videos: [InvidiousVideo] = []
     @State private var invidiousMessage: String?
     @State private var invidiousImportEnabled = false
+    @State private var videoTitle = ""
+    @State private var videoArtist = ""
     @State private var selectedVideo: InvidiousVideo?
     @State private var importingVideo = false
 
@@ -182,7 +184,7 @@ struct MusicSearchView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 6)
-                            Button { selectedVideo = video } label: {
+                            Button { videoTitle = video.title; videoArtist = video.artist ?? ""; selectedVideo = video } label: {
                                 Label("Import", systemImage: "arrow.down.circle")
                                     .labelStyle(.iconOnly)
                             }
@@ -225,9 +227,9 @@ struct MusicSearchView: View {
                     Group {
                     Section("Alternate-source recording") {
                         Group {
-                        Text(video.title).font(.headline)
-                        Text(video.artist ?? "Unknown channel")
-                        Text("The NAS worker will attempt this import; Navidrome must index it. A queued request does not mean the recording is playable yet.")
+                        TextField("Song title", text: $videoTitle)
+                        TextField("Artist", text: $videoArtist)
+                        Text("Available captions can be saved as synced lyrics. The library updates automatically after the NAS finishes importing.")
                             .font(.footnote).foregroundStyle(.secondary)
                         }.listRowBackground(Color.clear)
                     }.listRowBackground(Color.clear)
@@ -239,7 +241,7 @@ struct MusicSearchView: View {
                             Label(importingVideo ? "Requesting import…" : "Import audio to NAS",
                                   systemImage: "arrow.down.circle")
                         }
-                        .disabled(importingVideo || !invidiousImportEnabled)
+                        .disabled(importingVideo || !invidiousImportEnabled || videoTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || videoArtist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }.listRowBackground(Color.clear)
                     }.listRowBackground(Color.clear)
                     }.listRowBackground(Color.clear)
@@ -352,13 +354,13 @@ struct MusicSearchView: View {
         defer { importingVideo = false }
         do {
             try await api.send("/api/invidious/import", json: [
-                "videoId": video.videoId, "title": video.title,
-                "artist": video.artist ?? "Unknown channel", "authorized": true
+                "videoId": video.videoId, "title": String(videoTitle.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)),
+                "artist": String(videoArtist.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140)), "authorized": true
             ])
             selectedVideo = nil
-            status = "Alternate-source import queued on the NAS. Check transfer history; playback is not yet confirmed."
+            status = "Import queued. Your library will update automatically after the file is saved and indexed."
         } catch {
-            selectedVideo = nil
+            if Task.isCancelled || JobbiAPI.isCancellation(error) { return }
             status = "Alternate-source import failed: \(error.localizedDescription)"
         }
     }

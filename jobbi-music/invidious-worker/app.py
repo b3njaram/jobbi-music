@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import urlparse, parse_qs
 from mutagen.id3 import ID3, ID3NoHeaderError, TIT2, TPE1
-import json, os, re, secrets, subprocess, uuid, time
+import json, os, re, secrets, subprocess, uuid, time, tempfile, html
 
 TOKEN = os.getenv('WORKER_SECRET', '')
 VIDEO = re.compile(r'^[A-Za-z0-9_-]{11}$')
@@ -55,15 +55,18 @@ def change(job_id, status, note=None):
             pass
 
 def matching_recording(video_id):
+    return matching_recording_in(FOLDER, video_id)
+
+def matching_recording_in(folder, video_id):
     """Find an existing finished MP3 by its fixed 11-character source ID.
     Never follow symlinks or use user-supplied filenames as paths.
     """
     if not isinstance(video_id, str) or not VIDEO.fullmatch(video_id):
         return None
     try:
-        root = FOLDER.resolve(strict=True)
+        root = folder.resolve(strict=True)
         matches = [
-            item for item in FOLDER.glob('*'+video_id+'*.mp3')
+            item for item in folder.glob('*'+video_id+'*.mp3')
             if item.is_file() and not item.is_symlink()
             and item.resolve().parent == root
             and video_id in item.stem
@@ -72,12 +75,12 @@ def matching_recording(video_id):
     except OSError:
         return None
 
-def tag_recording(video_id, title, artist):
+def tag_recording(video_id, title, artist, folder=None):
     """Repair metadata in place; never download a second copy or rename files."""
     if not isinstance(title, str) or not isinstance(artist, str) or not title.strip() or not artist.strip():
         return {'found': False, 'status': 'invalid_metadata'}
     title, artist = title.strip()[:200], artist.strip()[:140]
-    path = matching_recording(video_id)
+    path = matching_recording(video_id) if folder is None else matching_recording_in(folder, video_id)
     if path is None:
         return {'found': False, 'status': 'file_not_found'}
     try:
@@ -146,32 +149,127 @@ def repair_completed_history():
     for video_id, title, artist in finished:
         tag_recording(video_id, title, artist)
 
+# Only captions delivered with an authorized import are processed. No lyric
+# scraping, lyric generation, translation or fabricated timestamps.
+VTT_TIME = re.compile(r'(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})')
+
+def caption_lrc(raw):
+    rows = []
+    last = ""
+    for block in re.split(r'\r?\n\s*\r?\n', raw.strip()):
+        lines = block.splitlines()
+        for i, line in enumerate(lines):
+            if '-->' not in line:
+                continue
+            start = VTT_TIME.fullmatch(line.split('-->')[0].strip())
+            if not start:
+                break
+            h, m, sec, ms = start.groups()
+            total = int(h or 0)*3600 + int(m)*60 + int(sec)
+            # Rolling auto-captions may repeat the prior line. Keep actual
+            # cue text and timing, ignoring consecutive identical lines.
+            parts = []
+            for cue in lines[i+1:]:
+                cue = html.unescape(re.sub(r'<[^>]*>', '', cue)).strip()
+                if cue and cue != last:
+                    parts.append(cue)
+                    last = cue
+            if parts:
+                rows.append((total, int(ms), ' '.join(parts)))
+            break
+    return ''.join(f'[{seconds//60:02d}:{seconds%60:02d}.{ms//10:02d}]{line}\n'
+                   for seconds, ms, line in sorted(set(rows)))
+
+def save_captions(staged, recording):
+    # Choose a deterministic available caption track.
+    # Never let missing/invalid captions prevent a successful audio import.
+    language = ''
+    try:
+        meta = recording.with_suffix('.info.json')
+        if meta.is_file() and not meta.is_symlink() and meta.stat().st_size < 2_000_000:
+            language = str(json.loads(meta.read_text(encoding='utf8')).get('language') or '').lower()
+    except (OSError, UnicodeError, ValueError, AttributeError):
+        pass
+    def priority(caption):
+        code = caption.name[len(recording.stem)+1:-4].lower()
+        return (0 if language and code == language else
+                1 if language and code.split('-')[0] == language.split('-')[0] else
+                2 if code in ('en', 'es') else 3, code)
+    for caption in sorted(staged.glob(recording.stem+'.*.vtt'), key=priority):
+        try:
+            if caption.is_symlink() or caption.stat().st_size > 2_000_000:
+                continue
+            lyrics = caption_lrc(caption.read_text(encoding='utf-8-sig'))
+            if lyrics:
+                recording.with_suffix('.lrc').write_text(lyrics, encoding='utf8')
+                return True
+        except (OSError, UnicodeError, ValueError):
+            continue
+    return False
+
 def download(job_id, video_id):
     change(job_id, 'running')
     try:
-        args = ['yt-dlp', '--no-playlist', '--no-overwrites', '--restrict-filenames',
-                '--no-progress', '--quiet', '--no-warnings', '--no-part',
-                '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
-                '--max-filesize', '180M', '--match-filter', '!is_live & duration < 900',
-                '-x', '--audio-format', 'mp3', '--audio-quality', '2',
-                '--add-metadata', '--paths', str(FOLDER),
-                '-o', '%(title).100B [%(id)s].%(ext)s',
-                'https://www.youtube.com/watch?v='+video_id]
-        done = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=360, check=False, text=True)
-        if done.returncode != 0:
-            change(job_id, 'failed', 'Audio worker download failed')
-            return
         with LOCK:
             job = next((j.copy() for j in jobs if j['id'] == job_id), None)
-        result = tag_recording(video_id, job.get('title', '') if job else '',
-                               job.get('artist', '') if job else '')
-        if not result['found']:
-            change(job_id, 'needs_review', 'Download finished, but the MP3 could not be located')
-        elif result['status'] == 'tagging_failed':
-            change(job_id, 'needs_review', 'MP3 exists but its music tags could not be updated')
-        else:
-            change(job_id, 'completed')
+        if not job:
+            return
+        if matching_recording(video_id):
+            change(job_id, 'needs_review', 'Recording already exists; no duplicate was saved')
+            return
+        # A hidden staging directory on the same volume keeps partial files
+        # and intermediate tags out of Navidrome until they are finalized.
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='import-', dir=STATE.parent) as temp:
+            staged = Path(temp)
+            args = ['yt-dlp', '--no-playlist', '--no-overwrites', '--restrict-filenames',
+                    '--no-progress', '--quiet', '--no-warnings',
+                    '--socket-timeout', '20', '--retries', '2', '--fragment-retries', '2',
+                    '--max-filesize', '180M', '--match-filter', '!is_live & duration < 900',
+                    '-x', '--audio-format', 'mp3', '--audio-quality', '2',
+                    '--add-metadata', '--paths', str(staged),
+                    '-o', '%(title).100B [%(id)s].%(ext)s']
+            # Best-effort text sidecars from the same explicitly authorized
+            # source. Do not fabricate lyrics if captions are unavailable.
+            captions = ['--write-info-json', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt',
+                        '--sub-langs', 'en,es,ja,ko,fr,pt,de,it']
+            source = 'https://www.youtube.com/watch?v='+video_id
+            done = subprocess.run(args+captions+[source], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  timeout=360, check=False, text=True)
+            recording = matching_recording_in(staged, video_id)
+            if done.returncode != 0 and recording is None:
+                # Captions are optional, so an unavailable caption service
+                # must not block the already authorized audio import.
+                done = subprocess.run(args+[source], stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      timeout=360, check=False, text=True)
+                recording = matching_recording_in(staged, video_id)
+            if done.returncode != 0 or recording is None:
+                change(job_id, 'failed', 'Audio worker did not finish a recording')
+                return
+            result = tag_recording(video_id, job.get('title', ''), job.get('artist', ''), staged)
+            if result['status'] not in ('tagged', 'already_tagged'):
+                change(job_id, 'needs_review', 'Music tags could not be updated')
+                return
+            lyrics = save_captions(staged, recording)
+            target = FOLDER / recording.name
+            # Publish sidecar first; the audio rename is the final watcher event.
+            # Exclusive hard links avoid overwriting any existing shared file.
+            if target.exists() or matching_recording(video_id):
+                change(job_id, 'needs_review', 'Recording already exists; no duplicate was saved')
+                return
+            published_sidecar = False
+            try:
+                if lyrics:
+                    os.link(recording.with_suffix('.lrc'), target.with_suffix('.lrc'))
+                    published_sidecar = True
+                os.link(recording, target)
+            except OSError:
+                if published_sidecar:
+                    target.with_suffix('.lrc').unlink(missing_ok=True)
+                raise
+            change(job_id, 'completed', 'Saved with timed captions' if lyrics else 'Saved; no usable captions were available')
     except (OSError, subprocess.TimeoutExpired):
         change(job_id, 'failed', 'Audio worker interrupted or timed out')
 

@@ -52,6 +52,12 @@ final class JobbiAPI: ObservableObject {
         return text
     }
 
+    static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+            || ((error as NSError).domain == NSURLErrorDomain
+                && (error as NSError).code == NSURLErrorCancelled)
+    }
+
     static func encode(_ raw: String) -> String {
         raw.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
     }
@@ -108,6 +114,7 @@ final class JobbiAPI: ObservableObject {
         do {
             (data, reply) = try await URLSession.shared.data(for: request)
         } catch {
+            if Task.isCancelled || Self.isCancellation(error) { throw CancellationError() }
             throw JobbiError.server("Could not reach \(server). Check the network and NAS: \(error.localizedDescription)")
         }
         guard let http = reply as? HTTPURLResponse else { throw JobbiError.invalidResponse }
@@ -165,10 +172,22 @@ final class JobbiAPI: ObservableObject {
     func restore() async {
         guard let saved = CredentialVault.load() else { return }
         do {
+            try configure(server: saved.server)
+            // The existing secure server cookie may still be valid. Do not
+            // repeat Navidrome authentication unless the session is absent.
+            if let session: UserSession = try await get("/api/session", as: UserSession?.self),
+               session.username.caseInsensitiveCompare(saved.username) == .orderedSame,
+               !session.csrfToken.isEmpty {
+                user = session
+                return
+            }
+            try Task.checkCancellation()
             try await login(username: saved.username, password: saved.password,
                             server: saved.server, remember: true)
         } catch {
-            self.error = "Saved sign-in unavailable: \(error.localizedDescription)"
+            if !Task.isCancelled && !Self.isCancellation(error) {
+                self.error = "Saved sign-in unavailable: \(error.localizedDescription)"
+            }
         }
     }
 

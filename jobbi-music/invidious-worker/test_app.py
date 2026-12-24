@@ -27,6 +27,30 @@ class InvidiousRepairTests(unittest.TestCase):
         tags.save(str(path))
         return path
 
+    def test_caption_parser_uses_present_cues_and_no_invented_lines(self):
+        raw = """WEBVTT
+
+00:00:01.250 --> 00:00:02.500
+<00:00:01.250><c>Example &amp; test</c>
+
+00:00:02.500 --> 00:00:03.000
+Example &amp; test
+Second line
+
+00:00:04.000 --> 00:00:05.000
+Third line
+"""
+        self.assertEqual(app.caption_lrc(raw),
+            "[00:01.25]Example & test\n[00:02.50]Second line\n[00:04.00]Third line\n")
+        self.assertEqual(app.caption_lrc("WEBVTT\n\nNOTE nothing timed"), "")
+
+    def test_caption_sidecar_only_for_matching_staged_recording(self):
+        path = self.make_recording('00000000001', 'Fixture', 'Fixture')
+        path.with_suffix('.en.vtt').write_text(
+            'WEBVTT\n\n00:00:00.500 --> 00:00:01.500\nFixture line\n')
+        self.assertTrue(app.save_captions(app.FOLDER, path))
+        self.assertEqual(path.with_suffix('.lrc').read_text(), '[00:00.50]Fixture line\n')
+
     def test_existing_wrong_video_tags_repaired_without_redownload(self):
         video = 'rTL50MyBHPs'
         file = self.make_recording(video, 'Official YouTube Video 2026', 'Video Channel')

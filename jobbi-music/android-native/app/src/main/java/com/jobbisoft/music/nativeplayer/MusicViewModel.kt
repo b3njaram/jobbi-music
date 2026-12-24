@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -399,6 +402,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             busy = true
             error = ""
             try { block() }
+            catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message ?: "Something went wrong" }
             finally { busy = false }
         }
@@ -479,13 +483,31 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun refresh() = execute {
-        home = JobbiApi.home()
-        playlists = home.playlists
-        val stars = JobbiApi.favorites()
-        favorites = stars
-        favoriteIds = stars.map(Song::id).toSet()
-        updateDownloadStats()
-        refreshRecommendations()
+        val currentAccount = account
+        supervisorScope {
+            val homeRequest = async { JobbiApi.home() }
+            val favoritesRequest = async { JobbiApi.favorites() }
+            try {
+                val loaded = homeRequest.await()
+                if (signedIn && account == currentAccount) {
+                    home = loaded
+                    playlists = loaded.playlists
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if(account == currentAccount) error = e.message ?: "Home unavailable" }
+            try {
+                val stars = favoritesRequest.await()
+                if (signedIn && account == currentAccount) {
+                    favorites = stars
+                    favoriteIds = stars.map(Song::id).toSet()
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if(account == currentAccount) error = e.message ?: "Favorites unavailable" }
+        }
+        if (signedIn && account == currentAccount) {
+            updateDownloadStats()
+            refreshRecommendations()
+        }
     }
     fun loadLibrary() = execute {
         albums = JobbiApi.albums()
