@@ -209,7 +209,7 @@ final class JobbiMusicTests: XCTestCase {
                        "Another user's private playlist (name hidden)")
     }
 
-    func testPlaylistAndQuarantineReceiptsDecodeSeparately() throws {
+    func testPlaylistAndDeletionReceiptsDecodeSeparately() throws {
         let removal = try JSONDecoder().decode(PlaylistMutation.self, from: Data(
             """
             {"verified":true,"removedEntry":{"id":"track-1","title":"Song"},
@@ -218,15 +218,15 @@ final class JobbiMusicTests: XCTestCase {
         XCTAssertEqual(removal.verified, true)
         XCTAssertEqual(removal.removedEntry?.id, "track-1")
         XCTAssertEqual(removal.playlist?.tracks.count, 0)
-        let quarantine = try JSONDecoder().decode(QuarantineReceipt.self, from: Data(
+        let deletion = try JSONDecoder().decode(DeletionReceipt.self, from: Data(
             """
-            {"quarantined":true,"scanRequested":false,"indexingPending":true,
-             "playlistEntriesUnchanged":true,"message":"Moved; scan unavailable"}
+            {"deleted":true,"scanRequested":false,"indexingPending":true,
+             "playlistEntriesUnchanged":true,"message":"Deleted; scan unavailable"}
             """.utf8))
-        XCTAssertTrue(quarantine.quarantined)
-        XCTAssertFalse(quarantine.scanRequested)
-        XCTAssertTrue(quarantine.indexingPending == true)
-        XCTAssertTrue(quarantine.playlistEntriesUnchanged == true)
+        XCTAssertTrue(deletion.deleted)
+        XCTAssertFalse(deletion.scanRequested)
+        XCTAssertTrue(deletion.indexingPending == true)
+        XCTAssertTrue(deletion.playlistEntriesUnchanged == true)
     }
 
     func testInvidiousFallbackAndAdminResponsesDecode() throws {

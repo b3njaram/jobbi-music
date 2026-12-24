@@ -195,9 +195,17 @@ def save_captions(staged, recording):
         return (0 if language and code == language else
                 1 if language and code.split('-')[0] == language.split('-')[0] else
                 2 if code in ('en', 'es') else 3, code)
-    for caption in sorted(staged.glob(recording.stem+'.*.vtt'), key=priority):
+    # The recording stem can contain literal glob metacharacters (notably
+    # [video ID]); do not interpret them as pattern characters.
+    try:
+        candidates = [p for p in staged.iterdir()
+                      if p.name.startswith(recording.stem + '.')
+                      and p.name.endswith('.vtt')]
+    except OSError:
+        return False
+    for caption in sorted(candidates, key=priority):
         try:
-            if caption.is_symlink() or caption.stat().st_size > 2_000_000:
+            if caption.is_symlink() or not caption.is_file() or caption.stat().st_size > 2_000_000:
                 continue
             lyrics = caption_lrc(caption.read_text(encoding='utf-8-sig'))
             if lyrics:
