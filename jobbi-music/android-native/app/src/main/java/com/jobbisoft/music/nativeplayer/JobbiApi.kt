@@ -276,6 +276,27 @@ object JobbiApi {
         return url(relative)
     }
 
+    suspend fun resumeOrLogin(user: String, password: String): String {
+        // Reuse the live in-memory session across Activity recreation. A cold
+        // app launch still uses the Keystore-backed remembered credentials.
+        val endpoint = url("/api/session").toHttpUrl()
+        if (jar.loadForRequest(endpoint).any { it.name == "jobbi_session" }) {
+            val raw = request("/api/session")
+            if (raw.trim() != "null") {
+                val session = JSONObject(raw)
+                val confirmed = session.optString("username")
+                val token = session.optString("csrfToken")
+                if (confirmed.equals(user.trim(), ignoreCase = true) && token.isNotBlank()) {
+                    csrf = token
+                    username = confirmed
+                    isAdmin = session.optBoolean("admin", false)
+                    return confirmed
+                }
+            }
+        }
+        return login(user, password)
+    }
+
     suspend fun login(user: String, password: String): String {
         val data = post("/api/login", JSONObject().put("username", user.trim()).put("password", password))
         csrf = data.optStr("csrfToken")

@@ -33,16 +33,22 @@ override="$workdir/compose.jobbi-scan.yaml"
 first=${files%%,*}
 case "$first" in
   "$workdir/compose.yaml"|"$workdir/compose.yml")
-    if [ ! -e "$workdir/compose.override.yaml" ] && [ ! -e "$workdir/compose.override.yml" ]; then
-      override="$workdir/compose.override.yaml"
-    fi;;
+    preferred="$workdir/compose.override.yaml"; alternative="$workdir/compose.override.yml";;
+  "$workdir/docker-compose.yaml"|"$workdir/docker-compose.yml")
+    preferred="$workdir/docker-compose.override.yml"; alternative="$workdir/docker-compose.override.yaml";;
+  *) preferred=""; alternative="";;
 esac
-case ",$files," in
-  *,"$workdir/compose.override.yaml",*)
-    if grep -qx '# Jobbi Music automatic library scanning' "$workdir/compose.override.yaml"; then
-      override="$workdir/compose.override.yaml"
-    fi;;
-esac
+# Reuse our existing default overlay even when an old container label does
+# not yet list it (e.g. an interrupted first run).
+if [ -n "$preferred" ]; then
+    if [ -f "$preferred" ] && grep -qx '# Jobbi Music automatic library scanning' "$preferred"; then
+        override="$preferred"
+    elif [ -f "$alternative" ] && grep -qx '# Jobbi Music automatic library scanning' "$alternative"; then
+        override="$alternative"
+    elif [ ! -e "$preferred" ] && [ ! -e "$alternative" ]; then
+        override="$preferred"
+    fi
+fi
 if [ -e "$override" ]; then
     grep -qx '# Jobbi Music automatic library scanning' "$override" || {
         echo "Refusing to replace an existing configuration: $override" >&2; exit 1;

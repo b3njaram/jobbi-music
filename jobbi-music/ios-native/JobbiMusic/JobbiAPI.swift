@@ -175,7 +175,9 @@ final class JobbiAPI: ObservableObject {
             try configure(server: saved.server)
             // The existing secure server cookie may still be valid. Do not
             // repeat Navidrome authentication unless the session is absent.
-            if let session: UserSession = try await get("/api/session", as: UserSession?.self),
+            if let endpoint = url("/api/session"),
+               HTTPCookieStorage.shared.cookies(for: endpoint)?.contains(where: { $0.name == "jobbi_session" }) == true,
+               let session: UserSession = try await get("/api/session", as: UserSession?.self),
                session.username.caseInsensitiveCompare(saved.username) == .orderedSame,
                !session.csrfToken.isEmpty {
                 user = session

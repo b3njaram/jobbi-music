@@ -298,7 +298,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     // A connection is present. First try the user's normal
                     // saved sign-in; any temporary outage falls back to local
                     // downloads without logging them out.
-                    account=JobbiApi.login(saved.username,saved.password)
+                    account=JobbiApi.resumeOrLogin(saved.username,saved.password)
                     isAdmin=JobbiApi.isAdmin
                     offlineMode=false
                     signedIn=true
