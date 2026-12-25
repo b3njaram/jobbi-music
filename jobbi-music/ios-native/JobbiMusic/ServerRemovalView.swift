@@ -51,7 +51,7 @@ struct ServerRemovalView: View {
 
     @State private var impact: RemovalImpact?
     @State private var typed = ""
-    @State private var loading = true
+    @State private var loading = false
     @State private var moving = false
     @State private var error: String?
     @State private var completedMessage: String?
@@ -82,7 +82,7 @@ struct ServerRemovalView: View {
                         Button("Done") { dismiss() }
                         }.listRowBackground(Color.clear)
                     }.listRowBackground(Color.clear)
-                } else if loading {
+                } else if loading || (impact == nil && error == nil) {
                     ProgressView("Checking all accessible playlists…")
                 } else if let impact {
                     Section("Recording provenance") {
@@ -139,33 +139,45 @@ struct ServerRemovalView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .task { await load() }
             .alert("Removal failed", isPresented: Binding(
                 get: { error != nil && impact != nil },
                 set: { if !$0 { error = nil } }
             )) { Button("OK") { error = nil } }
             message: { Text(error ?? "") }
         }
+        .task {
+            // SwiftUI can restart an appearance task while updating the sheet.
+            // Keep the existing review and input once it has loaded.
+            guard impact == nil, error == nil, completedMessage == nil else { return }
+            await load()
+        }
     }
 
     private func load() async {
+        guard !loading else { return }
         loading = true
+        defer { loading = false }
         error = nil
+        typed = ""
         do {
             let review: RemovalImpact = try await api.get(route + "/removal-impact?mode=delete")
+            try Task.checkCancellation()
             guard review.confirmation == "PERMANENT_DELETE_FROM_SHARED_LIBRARY" else {
                 throw JobbiError.server("Update the NAS backend to enable permanent deletion. Nothing removed.")
             }
             impact = review
         } catch {
             impact = nil
-            self.error = error.localizedDescription
+            if Task.isCancelled || JobbiAPI.isCancellation(error) {
+                self.error = "The removal review was interrupted. Tap Retry check to continue."
+            } else {
+                self.error = error.localizedDescription
+            }
         }
-        loading = false
     }
 
     private func deleteRecording(ticket: String) async {
-        guard typed == "REMOVE" else { return }
+        guard !moving, typed == "REMOVE", !ticket.isEmpty, impact?.ticket == ticket else { return }
         moving = true
         defer { moving = false }
         do {
