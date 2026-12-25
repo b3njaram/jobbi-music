@@ -8,16 +8,23 @@ function attrNumber(attrs, type) {
   return a ? Number(a.value) : undefined;
 }
 
+function peerResponses(raw) {
+  if (Array.isArray(raw)) return raw;
+  return [raw?.responses, raw?.items, raw?.searchResponses].find(Array.isArray) ?? [];
+}
+
 export function normalizeSlskdResponses(raw, query='', limit=180) {
-  const peers=Array.isArray(raw)?raw:Array.isArray(raw?.responses)?raw.responses:Array.isArray(raw?.items)?raw.items:Array.isArray(raw?.searchResponses)?raw.searchResponses:[];
+  const peers = peerResponses(raw);
   const rows=[],seen=new Set();
   const tokens=lower(query).trim().split(/\s+/).filter(Boolean);
   for(const response of peers){
+    if (!response || typeof response !== 'object') continue;
     const username=first(response.username,response.userName,response.user?.username,response.user,response.peer);
     if(typeof username!=='string'||!username)continue;
     const files=first(response.files,response.fileList,response.items,response.results,[]);
     if(!Array.isArray(files))continue;
     for(const file of files){
+      if (!file || typeof file !== 'object') continue;
       const filename=first(file.filename,file.fileName,file.name,file.path);
       if(typeof filename!=='string'||!AUDIO_EXTENSION.test(filename))continue;
       const size=Number(first(file.size,file.fileSize,0));
@@ -67,37 +74,37 @@ export async function searchSlskd({url,key,query,searchTimeoutMs=22000,onProgres
   const responses=new Map();
   let state=started,attempts=0,rawPeerCount=0,completePasses=0;
   function addPeer(peer){
-    const name=first(peer.username,peer.userName,peer.user?.username,peer.user);
+    if (!peer || typeof peer !== 'object') return;
+    const name=first(peer.username,peer.userName,peer.user?.username,peer.user,peer.peer);
     if(typeof name!=='string'||!name)return;
     const old=responses.get(name);
     const files=new Map();
     const batch=first(peer.files,peer.fileList,peer.items,peer.results,[]);
     for(const f of [...(old?.files||[]),...(Array.isArray(batch)?batch:[])]){
+      if (!f || typeof f !== 'object') continue;
       const filename=first(f.filename,f.fileName,f.name,f.path);if(typeof filename==='string')files.set(filename,f);
     }
     responses.set(name,{...old,...peer,username:name,files:[...files.values()]});
   }
+  function collect(raw) {
+    for (const peer of peerResponses(raw)) {
+      rawPeerCount++;
+      addPeer(peer);
+    }
+  }
+
+  collect(started);
   try {
     while(attempts<24 && Date.now()-startedAt<32000){
       attempts++;
       await wait(attempts===1?1200:1100);
       const returned=await jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}/responses`,{key,timeout:8000});
-      const batch=Array.isArray(returned)?returned:
-        Array.isArray(returned?.responses)?returned.responses:
-        Array.isArray(returned?.items)?returned.items:[];
-      if(Array.isArray(batch))for(const peer of batch){
-        rawPeerCount++;
-        addPeer(peer);
-      }
+      collect(returned);
       if(attempts%3===0||(!responses.size&&attempts>=12)){
         try{
           const extra=await jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}?includeResponses=true`,{key,timeout:5000});
           state=extra;
-          const embedded=Array.isArray(extra.responses)?extra.responses:[];
-          for(const peer of embedded){
-            rawPeerCount++;
-            addPeer(peer);
-          }
+          collect(extra);
         }catch(e){if(e.httpStatus!==404)throw e;}
       }
       onProgress?.({attempts,peers:responses.size});

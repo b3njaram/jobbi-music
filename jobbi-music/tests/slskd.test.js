@@ -98,3 +98,31 @@ test('incremental files from the same peer are retained even after completion',a
     assert.equal(x.diagnostics.searchCompleted,true);
   });
 });
+
+test('keeps peer files from the initial result and every supported response shape', async () => {
+  const initialFile = { filename: 'Fixture\\initial.flac', size: 2000000 };
+  const polledFile = { filename: 'Fixture\\polled.aif', size: 1000000 };
+  const embeddedFile = { filename: 'Fixture\\embedded.mp3', size: 3000000 };
+  await mockSlskd((req, res) => {
+    if (req.method === 'POST') return json(res, {
+      id: '00000000-0000-0000-0000-000000000567',
+      isComplete: true,
+      responses: [{ username: 'fixture-peer', files: [initialFile] }]
+    });
+    if (req.method === 'DELETE') { res.writeHead(204); return res.end(); }
+    if (req.url.endsWith('/responses')) return json(res, {
+      searchResponses: [{ username: 'fixture-peer', files: [polledFile] }]
+    });
+    return json(res, {
+      isComplete: true,
+      items: [{ username: 'fixture-peer', files: [embeddedFile] }]
+    });
+  }, async url => {
+    const response = await searchSlskd({url, key: 'test-key', query: 'Fixture'});
+    assert.equal(response.peerCount, 1);
+    assert.deepEqual(
+      response.results.map(row => row.filename).sort(),
+      [initialFile, polledFile, embeddedFile].map(row => row.filename).sort()
+    );
+  });
+});

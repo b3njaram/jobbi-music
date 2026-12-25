@@ -324,8 +324,11 @@ struct MusicSearchView: View {
                 method: "POST", json: ["query": query])
             let decoded = try JSONSerialization.jsonObject(with: data)
             peers = Self.extractPeerFiles(decoded)
+            let searchMessage = (decoded as? [String: Any])?["message"] as? String
+            let emptyMessage = searchMessage.flatMap { $0.isEmpty ? nil : $0 }
+                ?? health.message ?? "Soulseek returned no supported audio recordings."
             notes.append(peers.isEmpty
-                ? (health.message ?? "Soulseek returned no audio recordings.")
+                ? emptyMessage
                 : "Soulseek: \(peers.count) peer recordings.")
         } catch {
             notes.append("Soulseek failed: \(error.localizedDescription)")
@@ -382,7 +385,7 @@ struct MusicSearchView: View {
     static func extractPeerFiles(_ json: Any) -> [SoulseekFile] {
         var found = [SoulseekFile]()
         var seen = Set<String>()
-        let allowed = Set(["flac", "mp3", "m4a", "aac", "ogg", "opus", "wav", "aiff", "alac"])
+        let allowed = Set(["flac", "mp3", "m4a", "aac", "ogg", "opus", "wav", "aif", "aiff", "wma", "alac"])
         func walk(_ value: Any, peer: String, depth: Int) {
             if depth > 7 || found.count >= 150 { return }
             if let array = value as? [Any] {
