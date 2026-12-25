@@ -84,14 +84,6 @@ struct ListenNowView: View {
         .background { MusicGlassBackground() }
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    Task { await library.refresh(api: api) }
-                } label: { Image(systemName: "arrow.clockwise") }
-                    .accessibilityLabel("Refresh music")
-            }
-        }
         .refreshable { await library.refresh(api: api) }
         .sheet(isPresented: $showingWeather) {
             NavigationStack {

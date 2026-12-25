@@ -43,6 +43,7 @@ struct SongRow: View {
     @State private var showServerRemoval = false
     @State private var showArtist = false
     @State private var showAlbumPage = false
+    private var isCurrentTrack: Bool { player.active?.id == song.id }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -68,6 +69,7 @@ struct SongRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Play \(song.title) by \(song.artist)")
+            .accessibilityValue(isCurrentTrack ? "Current track" : "")
             if library.favorites.contains(where: { $0.id == song.id }) {
                 Image(systemName: "heart.fill").foregroundStyle(MusicAppearance.coral).accessibilityLabel("Favorited")
             }
@@ -126,6 +128,10 @@ struct SongRow: View {
             }
             .accessibilityLabel("More options for \(song.title)")
         }
+        .background(
+            isCurrentTrack ? Color.accentColor.opacity(0.14) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 10)
+        )
         .confirmationDialog("Remove from playlist?", isPresented: $confirmRemoveFromPlaylist,
                             titleVisibility: .visible) {
             Button("Remove playlist entry", role: .destructive) {
@@ -166,21 +172,23 @@ struct SongShelf: View {
     var body: some View {
         if !songs.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 10) {
-                    Capsule()
-                        .fill(accent.gradient)
-                        .frame(width: 4, height: 29)
-                        .accessibilityHidden(true)
-                    MusicSectionHeading(title: title, subtitle: subtitle)
-                    NavigationLink {
-                        MusicSongShelfDetail(title: title, songs: songs)
-                    } label: {
+                NavigationLink {
+                    MusicSongShelfDetail(title: title, songs: songs)
+                } label: {
+                    HStack(alignment: .center, spacing: 10) {
+                        Capsule()
+                            .fill(accent.gradient)
+                            .frame(width: 4, height: 29)
+                            .accessibilityHidden(true)
+                        MusicSectionHeading(title: title, subtitle: subtitle)
                         Image(systemName: "chevron.right")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
-                    .accessibilityLabel("See all \(title)")
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("See all \(title)")
                 .padding(.horizontal, 16)
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 14) {
@@ -228,12 +236,22 @@ struct SongShelf: View {
 }
 
 struct MusicSongShelfDetail: View {
+    @EnvironmentObject private var player: MusicPlayer
     let title: String
     let songs: [Song]
 
     var body: some View {
         List {
             Group {
+            Section {
+                HStack {
+                    Button("Play", systemImage: "play.fill") { player.play(songs) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Shuffle", systemImage: "shuffle") { player.play(songs.shuffled()) }
+                        .buttonStyle(.bordered)
+                }
+                .disabled(songs.isEmpty)
+            }.listRowBackground(Color.clear)
             Section("Songs") {
                 Group {
                 ForEach(Array(songs.enumerated()), id: \.offset) { index, song in

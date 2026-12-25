@@ -79,6 +79,8 @@ struct NowPlayingView: View {
                     topBar
                         .frame(height: 52)
                         .padding(.top, 5)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(pullToDismiss)
 
                     if let song = player.active {
                         Group {
@@ -109,6 +111,8 @@ struct NowPlayingView: View {
                                     Spacer(minLength: 12)
                                 }
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                                .simultaneousGesture(pullToDismiss)
                                 .transition(.opacity)
                             }
                         }
@@ -267,6 +271,15 @@ struct NowPlayingView: View {
         }
     }
 
+
+    private var pullToDismiss: some Gesture {
+        DragGesture(minimumDistance: 24).onEnded { value in
+            if value.translation.height > 65,
+               value.translation.height > abs(value.translation.width) * 1.3 {
+                dismiss()
+            }
+        }
+    }
 
     private var lyricKey: String {
         [api.server, api.user?.username ?? "offline", player.active?.id ?? ""].joined(separator: "|")

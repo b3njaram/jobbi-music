@@ -50,8 +50,8 @@ targets:
         # automatic scene-manifest generation overwrites it with an empty map.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         GENERATE_INFOPLIST_FILE: YES
-        MARKETING_VERSION: "1.3.4"
-        CURRENT_PROJECT_VERSION: "11"
+        MARKETING_VERSION: "1.3.5"
+        CURRENT_PROJECT_VERSION: "12"
   JobbiMusicTests:
     type: bundle.unit-test
     platform: iOS

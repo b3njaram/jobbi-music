@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -67,9 +68,10 @@ private fun SocialCard(title:String,subtitle:String?=null,content:@Composable Co
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Unit,
-                    refreshSignal:Int=0,createSignal:Int=0){
+                    createSignal:Int=0){
     val scope=rememberCoroutineScope()
     var home by remember{mutableStateOf<JSONObject?>(null)}
     var people by remember{mutableStateOf<List<JSONObject>>(emptyList())}
@@ -84,7 +86,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
     var busy by remember{mutableStateOf(false)}
     var groupBlend by remember{mutableStateOf(false)}
     var directoryRevision by remember{mutableIntStateOf(0)}
-    LaunchedEffect(vm.account,query,refreshSignal,directoryRevision){
+    LaunchedEffect(vm.account,query,directoryRevision){
         if(vm.parityScreenshotFixture)return@LaunchedEffect
         kotlinx.coroutines.delay(250)
         try{
@@ -114,7 +116,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
             finally{busy=false}
         }
     }
-    LaunchedEffect(vm.account,refreshSignal){refresh()}
+    LaunchedEffect(vm.account){refresh()}
     LaunchedEffect(createSignal){if(createSignal>0)createPlaylist=true}
     if(profileTarget!=null){
         Column(Modifier.fillMaxSize()){
@@ -143,7 +145,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
             val actual=details?.optJSONObject("playlist") ?: pl
             PlaylistMosaic(songs,128.dp)
             Text(actual.str("title").ifBlank{"Playlist"},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-            Text(if(actual.str("kind")=="blend")"Weekly favorites blend" else "Shared playlist · "+actual.str("visibility"),
+            Text(if(actual.str("kind")=="blend")"Weekly favorites blend · ${songs.size} of 40 songs" else "Shared playlist · "+actual.str("visibility"),
                 color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(songs.isNotEmpty()){
                 Button(onClick={player.play(songs)}){Icon(Icons.Rounded.PlayArrow,null);Text("Play all")}
@@ -152,7 +154,9 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                         supportingContent={Text(song.artist)},
                         leadingContent={Cover(song.cover,45.dp)},
                         trailingContent={if(actual.str("kind")=="blend"){val who=details?.optJSONArray("tracks").objects().getOrNull(index)?.str("added_by").orEmpty();if(who.isNotBlank())SocialAvatar(JSONObject().put("username",who).put("has_avatar",true),Modifier.size(30.dp))}},
-                        colors=ListItemDefaults.colors(containerColor=Color.Transparent),modifier=Modifier.clickable{player.play(songs,index)})
+                        colors=ListItemDefaults.colors(containerColor=
+                            if(player.active?.id==song.id)MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
+                        modifier=Modifier.clickable{player.play(songs,index)})
                 }
             }else Text("No songs added yet.")
             val owner=details?.optJSONObject("playlist")?.str("owner")
@@ -182,6 +186,8 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                     label={Text(name)})
             }
         }
+        PullToRefreshBox(isRefreshing=busy,onRefresh={directoryRevision++;refresh()},
+            modifier=Modifier.weight(1f)){
         LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             if(tab=="Discover"){
                 item {
@@ -333,6 +339,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                 }
             }
         }
+    }
     }
     if(groupBlend) BlendDialog(home?.optJSONArray("friends").objects(),onDismiss={groupBlend=false},onCreated={id->groupBlend=false;openPlaylist=JSONObject().put("id",id).put("kind","blend");refresh()})
     if(createPlaylist)AlertDialog(

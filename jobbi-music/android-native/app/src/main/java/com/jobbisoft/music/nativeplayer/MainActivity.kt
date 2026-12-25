@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -99,6 +100,7 @@ import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButton
@@ -112,6 +114,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -138,6 +142,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -315,11 +320,8 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
     var downloadChoice by remember { mutableStateOf<DownloadChoice?>(null) }
     var offlineRemovalChoice by remember { mutableStateOf<DownloadChoice?>(null) }
     var downloadWifiOnly by remember { mutableStateOf(true) }
-    var removalConfirm by remember { mutableStateOf("") }
     var accountReturnTab by remember { mutableStateOf("Home") }
     var communityCreateSignal by remember{androidx.compose.runtime.mutableIntStateOf(0)}
-    var communityRefreshSignal by remember{androidx.compose.runtime.mutableIntStateOf(0)}
-    LaunchedEffect(vm.removalPreviews) { removalConfirm = "" }
 
     DisposableEffect(player) { onDispose { player.disconnect() } }
     LaunchedEffect(player) {
@@ -415,11 +417,7 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                         maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
                 val leading: @Composable () -> Unit = {
-                    if(vm.selected=="Home"){
-                        IconButton(onClick=vm::refresh) {
-                            Icon(Icons.Rounded.Refresh,contentDescription="Refresh music")
-                        }
-                    }else if(vm.selected=="Search"){
+                    if(vm.selected=="Search"){
                         IconButton(onClick={vm.search(vm.searchQuery)},
                             enabled=vm.searchQuery.trim().length>=2){
                             Icon(Icons.Rounded.ArrowForward,contentDescription="Search")
@@ -430,12 +428,8 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                                 Icon(Icons.Rounded.GroupAdd,
                                     contentDescription="New shared playlist")
                             }
-                            IconButton(onClick={communityRefreshSignal++}){
-                                Icon(Icons.Rounded.Refresh,
-                                    contentDescription="Refresh community")
-                            }
                         }
-                    }else if(vm.selected !in tabs.map{it.name}){
+                    }else if(vm.selected!="Home" && vm.selected !in tabs.map{it.name}){
                         IconButton(onClick={
                             when(vm.selected){
                                 "Detail","ArtistDetail"->vm.back()
@@ -541,7 +535,6 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                         "Server" -> ServerDiscoverScreen(onBack={vm.select("Search")},initialQuery=vm.serverSearchSeed)
                         "Community" -> CommunityScreen(vm,player,
                             onDiscoverMusic={vm.select("Server")},
-                            refreshSignal=communityRefreshSignal,
                             createSignal=communityCreateSignal)
                         "Profile" -> ProfileScreen(vm)
                         "Admin" -> NativeAdminScreen(vm,onBack={vm.select("More")})
@@ -691,7 +684,7 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
             val reviews=vm.removalPreviews
             AlertDialog(
                 onDismissRequest=vm::dismissSongRemoval,
-                title={Text("Remove from shared music server?")},
+                title={Text("Remove from the server?")},
                 text={
                     Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -730,15 +723,12 @@ fun JobbiMaterialApp(vm: MusicViewModel = viewModel()) {
                             "recording may still be used by other listeners.",
                             style=MaterialTheme.typography.bodySmall,
                             color=MaterialTheme.colorScheme.error)
-                        OutlinedTextField(removalConfirm,{removalConfirm=it},
-                            label={Text("Type REMOVE to confirm")},
-                            singleLine=true,modifier=Modifier.fillMaxWidth())
                     }
                 },
-                confirmButton={TextButton(enabled=removalConfirm=="REMOVE"&&!vm.removalBusy,
-                    onClick=vm::confirmSongRemoval){Text("Permanently delete recording(s)")}},
+                confirmButton={TextButton(enabled=!vm.removalBusy,
+                    onClick=vm::confirmSongRemoval){Text("Yes, remove",color=MaterialTheme.colorScheme.error)}},
                 dismissButton={TextButton(onClick=vm::dismissSongRemoval,
-                    enabled=!vm.removalBusy){Text("Cancel")}}
+                    enabled=!vm.removalBusy){Text("No")}}
             )
         }
         if(createPlaylist) {
@@ -888,9 +878,11 @@ private fun LoginScreen(vm:MusicViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(vm:MusicViewModel,player:NativePlayer,
                        onSongAdd:(Song)->Unit){
+    PullToRefreshBox(isRefreshing=vm.busy,onRefresh=vm::refresh,modifier=Modifier.fillMaxSize()){
     LazyColumn(contentPadding=PaddingValues(top=12.dp,bottom=34.dp),
         verticalArrangement=Arrangement.spacedBy(28.dp)){
         // The SwiftUI Home uses its large navigation title; don't add a
@@ -997,6 +989,7 @@ private fun HomeScreen(vm:MusicViewModel,player:NativePlayer,
             }
             itemsIndexed(vm.home.songs,key={index,song->song.id+":"+index}){index,song->
                 SongRow(song,index,vm.favoriteIds.contains(song.id),
+                    playing=player.active?.id==song.id,
                     play={player.play(vm.home.songs,index)},
                     favorite={vm.toggleFavorite(song)},
                     playNext={player.playNext(song)},addQueue={player.addToQueue(song)},
@@ -1008,6 +1001,7 @@ private fun HomeScreen(vm:MusicViewModel,player:NativePlayer,
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1015,8 +1009,9 @@ private fun RecommendationShelf(title:String,songs:List<Song>,player:NativePlaye
                                 subtitle:String="",showPlays:Boolean=false,
                                 accent:Color=JobbiIndigo) {
     if(songs.isEmpty())return
+    var showingSection by remember(title){ mutableStateOf(false) }
     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-        Row(Modifier.fillMaxWidth().padding(horizontal=22.dp),
+        Row(Modifier.fillMaxWidth().clickable{showingSection=true}.padding(horizontal=22.dp),
             verticalAlignment=Alignment.CenterVertically){
             Box(Modifier.width(4.dp).height(31.dp)
                 .clip(RoundedCornerShape(5.dp)).background(accent))
@@ -1028,10 +1023,7 @@ private fun RecommendationShelf(title:String,songs:List<Song>,player:NativePlaye
                     style=MaterialTheme.typography.bodySmall,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick={player.play(songs)},colors=ButtonDefaults.textButtonColors(contentColor=accent)){
-                Icon(Icons.Rounded.PlayArrow,null)
-                Text("Play all")
-            }
+            Icon(Icons.Rounded.ChevronRight,contentDescription="See all $title",tint=accent)
         }
         LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp),
             contentPadding=PaddingValues(horizontal=20.dp)){
@@ -1045,6 +1037,46 @@ private fun RecommendationShelf(title:String,songs:List<Song>,player:NativePlaye
                     Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis,
                         style=MaterialTheme.typography.bodySmall,
                         color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    if(showingSection)Dialog(
+        onDismissRequest={showingSection=false},
+        properties=DialogProperties(usePlatformDefaultWidth=false)
+    ) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    IconButton(onClick={showingSection=false}){
+                        Icon(Icons.Rounded.ArrowBack,contentDescription="Back")
+                    }
+                    Text(title,style=MaterialTheme.typography.headlineSmall)
+                }
+                Row(Modifier.padding(horizontal=16.dp,vertical=8.dp),
+                    horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Button(onClick={player.play(songs)}) {
+                        Icon(Icons.Rounded.PlayArrow,null)
+                        Text("Play")
+                    }
+                    FilledTonalButton(onClick={player.play(songs.shuffled())}) {
+                        Icon(Icons.Rounded.Shuffle,null)
+                        Text("Shuffle")
+                    }
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    itemsIndexed(songs,key={index,song->"$index:${song.id}"}){index,song->
+                        ListItem(
+                            headlineContent={Text(song.title)},
+                            supportingContent={Text(song.artist)},
+                            leadingContent={Cover(song.cover,44.dp)},
+                            colors=ListItemDefaults.colors(containerColor=
+                                if(player.active?.id==song.id)
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                else Color.Transparent),
+                            modifier=Modifier.clickable{player.play(songs,index)}
+                        )
+                    }
                 }
             }
         }
@@ -1136,11 +1168,16 @@ private fun SongRow(song:Song,index:Int,hearted:Boolean,play:()->Unit,
                     removeOffline:()->Unit={},removeFromPlaylist:(()->Unit)?=null,
                     showTrackNumber:Boolean=false,showAlbum:Boolean=true,
                     selected:Boolean=false,selectionMode:Boolean=false,
+                    playing:Boolean=false,
                     onSelect:()->Unit={},onLongSelect:()->Unit={}){
     var moreOpen by remember{mutableStateOf(false)}
     var confirmPlaylistRemoval by remember(song.id,index){mutableStateOf(false)}
     Row(Modifier.fillMaxWidth()
-        .background(if(selected)MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+        .background(when {
+            selected -> MaterialTheme.colorScheme.primaryContainer
+            playing -> MaterialTheme.colorScheme.secondaryContainer
+            else -> Color.Transparent
+        })
         .combinedClickable(onClick={if(selectionMode)onSelect()else play()},
             onLongClick=onLongSelect)
         .padding(horizontal=13.dp,vertical=6.dp),
@@ -1288,6 +1325,7 @@ private fun SongsScreen(songs:List<Song>,vm:MusicViewModel,player:NativePlayer,
         LazyColumn(contentPadding=PaddingValues(vertical=10.dp)) {
             itemsIndexed(songs,key={i,s->"$i:${s.id}"}){index,song->
                 SongRow(song,index,song.id in vm.favoriteIds,
+                    playing=player.active?.id==song.id,
                     play={player.play(songs,index)},favorite={vm.toggleFavorite(song)},
                     playNext={player.playNext(song)},addQueue={player.addToQueue(song)},
                     downloadOffline={vm.downloadSong(song)},
@@ -1431,6 +1469,7 @@ private fun SearchScreen(vm:MusicViewModel,player:NativePlayer,onSongAdd:(Song)-
                 }
                 itemsIndexed(vm.searchResult.songs,key={i,s->"$i:${s.id}"}) {index,song->
                     SongRow(song,index,song.id in vm.favoriteIds,
+                        playing=player.active?.id==song.id,
                         play={player.play(vm.searchResult.songs,index)},
                         favorite={vm.toggleFavorite(song)},
                         playNext={player.playNext(song)},addQueue={player.addToQueue(song)},
@@ -1962,6 +2001,7 @@ private fun ArtistDetailScreen(vm:MusicViewModel,player:NativePlayer,
         }
         itemsIndexed(vm.artistSongs,key={index,song->"${song.id}:$index"}){index,song->
             SongRow(song,index,song.id in vm.favoriteIds,
+                playing=player.active?.id==song.id,
                 play={player.play(vm.artistSongs,index)},
                 favorite={vm.toggleFavorite(song)},
                 playNext={player.playNext(song)},addQueue={player.addToQueue(song)},
@@ -2140,6 +2180,7 @@ private fun DetailScreen(vm:MusicViewModel,player:NativePlayer,onSongAdd:(Song)-
             val song=pair.second
             val playingList=listed.map{it.second}
             SongRow(song,index,song.id in vm.favoriteIds,
+                playing=player.active?.id==song.id,
                 play={player.play(playingList,index)},favorite={vm.toggleFavorite(song)},
                 playNext={player.playNext(song)},addQueue={player.addToQueue(song)},
                 downloadOffline={vm.downloadSong(song)},
@@ -2275,6 +2316,17 @@ private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
     var showingLyrics by remember { mutableStateOf(false) }
     var showingMenu by remember { mutableStateOf(false) }
     var artistMenu by remember { mutableStateOf(false) }
+    val closePlayer by rememberUpdatedState(onClose)
+    val pullToClose=Modifier.pointerInput(Unit) {
+        var distance=0f
+        detectVerticalDragGestures(
+            onDragStart={distance=0f},
+            onDragEnd={if(distance>65.dp.toPx())closePlayer()}
+        ){change,amount->
+            change.consume()
+            distance+=amount
+        }
+    }
     if(viewingQueue){
         // Up Next stays truly full-screen and readable when Android itself
         // uses a light theme; the player is intentionally always dark.
@@ -2340,7 +2392,7 @@ private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
             .padding(top=6.dp,bottom=14.dp),
             horizontalAlignment=Alignment.CenterHorizontally) {
             // iPhone: fixed 52pt header, centered source independent of buttons.
-            Box(Modifier.fillMaxWidth().height(53.dp)) {
+            Box(Modifier.fillMaxWidth().height(53.dp).then(pullToClose)) {
                 Column(Modifier.align(Alignment.Center),
                     horizontalAlignment=Alignment.CenterHorizontally){
                     Text("PLAYING FROM",fontSize=10.sp,letterSpacing=1.5.sp,
@@ -2396,7 +2448,8 @@ private fun NowPlayingScreen(vm: MusicViewModel,player:NativePlayer,
                 Crossfade(targetState=showingLyrics,
                     animationSpec=tween(durationMillis=230),
                     label="Now Playing lyrics and artwork") { lyricsOpen ->
-                    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                    Box(Modifier.fillMaxSize().then(if(lyricsOpen)Modifier else pullToClose),
+                        contentAlignment=Alignment.Center) {
                         if(lyricsOpen){
                             NativeLyricsPanel(songId=song.id,positionMs=player.position,
                                 onSeek={player.seek(it)},modifier=Modifier.fillMaxWidth(),accountKey=vm.server+"|"+vm.account)
@@ -2677,7 +2730,6 @@ private fun AccountLinkRow(title:String,icon:ImageVector,tint:Color=JobbiSky,
 
 @Composable
 private fun MoreScreen(vm:MusicViewModel,player:NativePlayer) {
-    var signingOut by remember { mutableStateOf(false) }
     var qualityPicker by remember { mutableStateOf(false) }
     var cityDraft by remember(vm.account){mutableStateOf(vm.weatherCity)}
     LaunchedEffect(vm.weatherCity){cityDraft=vm.weatherCity}
@@ -2826,7 +2878,7 @@ private fun MoreScreen(vm:MusicViewModel,player:NativePlayer) {
         }
         Surface(shape=RoundedCornerShape(17.dp),
             color=MaterialTheme.colorScheme.surface) {
-            Row(Modifier.fillMaxWidth().clickable{signingOut=true}
+            Row(Modifier.fillMaxWidth().clickable(enabled=!vm.busy){vm.logout{player.stop()}}
                 .padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text("Sign out",fontSize=14.sp,color=JobbiCoral)
             }
@@ -2855,15 +2907,5 @@ private fun MoreScreen(vm:MusicViewModel,player:NativePlayer) {
             }
         }},
         confirmButton={TextButton(onClick={qualityPicker=false}){Text("Cancel")}}
-    )
-    if(signingOut)AlertDialog(
-        onDismissRequest={signingOut=false},
-        title={Text("Sign out of Jobbi Music?")},
-        text={Text("You can continue listening to downloaded music offline after reconnecting.")},
-        confirmButton={TextButton(onClick={
-            signingOut=false
-            vm.logout{player.stop()}
-        }){Text("Sign out",color=JobbiCoral)}},
-        dismissButton={TextButton(onClick={signingOut=false}){Text("Cancel")}}
     )
 }

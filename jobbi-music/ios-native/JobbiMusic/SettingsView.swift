@@ -7,7 +7,6 @@ struct SettingsView: View {
     @EnvironmentObject private var offline: OfflineLibrary
     @AppStorage("jobbi.quality") private var quality = "balanced"
     @AppStorage("jobbi.weatherCity") private var weatherCity = ""
-    @State private var signingOut = false
 
     var body: some View {
         Form {
@@ -102,7 +101,12 @@ struct SettingsView: View {
             }.listRowBackground(Color.clear)
             Section {
                 Group {
-                Button("Sign out", role: .destructive) { signingOut = true }
+                Button("Sign out", role: .destructive) {
+                    Task {
+                        player.stop()
+                        await api.logout()
+                    }
+                }
                 }.listRowBackground(Color.clear)
             } footer: {
                 Text("Your Navidrome password is held in the device-only iOS Keychain only when you enable remembered sign-in. Signing out clears it.")
@@ -119,13 +123,5 @@ struct SettingsView: View {
         .background { MusicGlassBackground() }
         .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.large)
-        .confirmationDialog("Sign out of Jobbi Music?", isPresented: $signingOut) {
-            Button("Sign out", role: .destructive) {
-                Task {
-                    player.stop()
-                    await api.logout()
-                }
-            }
-        }
     }
 }

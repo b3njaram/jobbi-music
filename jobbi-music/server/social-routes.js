@@ -476,7 +476,15 @@ export function createSocialRouter({mustAuth,subsonic}){
     await validateGroup(client,names);
     const week=blendWeek();
     if(Number(row.blend_week)===week&&row.blend_week!==null){
-      return (await client.query('SELECT COUNT(*)::int AS count FROM social_tracks WHERE playlist_id=$1',[id])).rows[0].count;
+      const {count}= (await client.query('SELECT COUNT(*)::int AS count FROM social_tracks WHERE playlist_id=$1',[id])).rows[0];
+      if(count>=40)return count;
+      // Upgrade previously truncated mixes and fill undersized mixes when
+      // members share more Favorites, without rewriting an unchanged mix.
+      const {available}= (await client.query(
+        'SELECT COUNT(DISTINCT track_id)::int AS available FROM social_blend_picks WHERE username=ANY($1)',
+        [names]
+      )).rows[0];
+      if(available<=count)return count;
     }
     const picks=Object.fromEntries(names.map(name=>[name,[]]));
     const result=await client.query('SELECT * FROM social_blend_picks WHERE username=ANY($1) ORDER BY username,track_id',[names]);

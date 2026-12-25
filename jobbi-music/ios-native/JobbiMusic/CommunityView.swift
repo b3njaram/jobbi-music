@@ -46,9 +46,6 @@ struct CommunityView: View {
                 Button("New shared playlist", systemImage: "person.2.badge.plus") {
                     showingSharedCreate = true
                 }
-                Button("Refresh", systemImage: "arrow.clockwise") {
-                    Task { await reload() }
-                }
             }
         }
         .sheet(isPresented: $showingSharedCreate) {
@@ -260,7 +257,7 @@ struct SocialPlaylistView: View {
                             Text("Rotates every Monday · \((detail.tracks ?? []).count) of 40 songs")
                                 .font(.caption).foregroundStyle(.secondary)
                             if (detail.tracks ?? []).count < 40 {
-                                Text("More distinct favorites are needed for an equal 40-song mix.").font(.footnote).foregroundStyle(.secondary)
+                                Text("Share more distinct favorites to reach 40 songs.").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                         Text("@\(detail.playlist.owner ?? "unknown") · \(detail.playlist.visibility ?? "private")")

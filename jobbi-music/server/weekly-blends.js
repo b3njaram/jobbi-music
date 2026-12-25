@@ -17,7 +17,7 @@ export function weeklyBlend(picks,week=blendWeek(),size=40){
   const candidates=new Map(rotated.map(name=>[name,[...new Map(picks[name].map(t=>[t.track_id,t])).values()]
     .map(t=>({t,hash:digest(JSON.stringify([group,week,name,t.track_id]))}))
     .sort((a,b)=>a.hash.localeCompare(b.hash)).map(x=>x.t)]));
-  const slots=Array.from({length:size},(_,i)=>rotated[i%rotated.length]);
+  const slots=[];
   const byTrack=new Map(),bySlot=new Map();
   function assign(slot,seen){
     const name=slots[slot];
@@ -31,13 +31,17 @@ export function weeklyBlend(picks,week=blendWeek(),size=40){
     }
     return false;
   }
-  // Complete each round only if every participant can fill its slot; never
-  // compensate a shortage with extra picks from another listener.
-  for(let start=0;start<size;start+=names.length){
-    const snapshotTrack=new Map(byTrack),snapshotSlot=new Map(bySlot);
-    let success=true;
-    for(let i=start;i<Math.min(size,start+names.length);i++)if(!assign(i,new Set())){success=false;break}
-    if(!success){byTrack.clear();bySlot.clear();for(const [k,v] of snapshotTrack)byTrack.set(k,v);for(const [k,v] of snapshotSlot)bySlot.set(k,v);break}
+  // Give each participant one slot per round while they have unique tracks.
+  // When someone runs out, allow other participants to fill the remaining slots.
+  while(slots.length<size){
+    const previousSize=slots.length;
+    for(const name of rotated){
+      if(slots.length===size)break;
+      const slot=slots.length;
+      slots.push(name);
+      if(!assign(slot,new Set()))slots.pop();
+    }
+    if(slots.length===previousSize)break;
   }
   return [...bySlot.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
 }

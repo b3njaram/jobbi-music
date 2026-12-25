@@ -11,8 +11,8 @@ android {
         applicationId = "com.jobbisoft.music.nativeplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "2.1.2"
+        versionCode = 20
+        versionName = "2.1.3"
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

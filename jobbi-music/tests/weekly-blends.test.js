@@ -17,11 +17,16 @@ test('three-person remainder rotates and counts differ by at most one',()=>{
   }
   assert.notDeepEqual(counts(weeklyBlend(picks,100)),counts(weeklyBlend(picks,101)));
 });
-test('overlap can be resolved but undersupply stays balanced',()=>{
+test('overlap stays balanced when possible and a short contributor does not cap the mix',()=>{
   const shared=tracks('x',20);const rows=weeklyBlend({a:[...shared,...tracks('a',20)],b:shared},100);
   assert.equal(rows.length,40);assert.equal(new Set(rows.map(x=>x.id)).size,40);
   const short=weeklyBlend({a:tracks('a',60),b:tracks('b',2)},100);
-  assert.equal(short.length,4);assert.deepEqual(counts(short),{a:2,b:2});
+  assert.equal(short.length,40);assert.deepEqual(counts(short),{a:38,b:2});
+  const limited=weeklyBlend({a:tracks('a',6),b:tracks('b',2)},100);
+  assert.equal(limited.length,8);assert.deepEqual(counts(limited),{a:6,b:2});
+  const overlapping=weeklyBlend({a:tracks('a',60),b:tracks('a',4)},100);
+  assert.equal(new Set(overlapping.map(t=>t.id)).size,40);
+  assert.deepEqual(counts(overlapping),{a:36,b:4});
 });
 test('Monday boundary and title',()=>{
   assert.equal(blendWeek(Date.parse('2026-12-14T00:00:00Z')),blendWeek(Date.parse('2026-12-13T23:59:59Z'))+1);
