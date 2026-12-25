@@ -55,7 +55,9 @@ export function normalizeSlskdResponses(raw, query='', limit=180) {
 async function jsonRequest(url,{method='GET',key,body,timeout=9000}={}){
   const r=await fetch(url,{method,headers:{'X-API-Key':key,'Accept':'application/json',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(timeout)});
   const raw=await r.text();
+  if (method==='PUT' && r.status===304) return null;
   if(!r.ok){const reason=r.status===401||r.status===403?'Check the slskd API key and permissions':r.status===404?'slskd API endpoint unavailable':`slskd responded with HTTP ${r.status}`;const e=new Error(reason);e.httpStatus=r.status;throw e;}
+  if (!raw && (method==='PUT' || method==='DELETE')) return null;
   if(raw.length>3_000_000)throw new Error('slskd response exceeded the allowed size');
   try{return JSON.parse(raw)}catch{throw new Error('slskd returned an invalid JSON response')}
 }
@@ -75,8 +77,12 @@ export async function searchSlskd({url,key,query,pollTimeoutMs=32000,onProgress}
   const startedAt=Date.now();
   const deadline=startedAt+pollTimeoutMs;
   const remaining=()=>Math.max(0,deadline-Date.now());
+  const searchUrl=`${base}/api/v0/searches/${encodeURIComponent(id)}`;
+  // Reserve time for slskd to flush buffered replies before deleting our search.
+  const pollRemaining=()=>Math.max(0,remaining()-3500);
   const responses=new Map();
   let state=started,attempts=0,rawPeerCount=0,completePasses=0;
+  let stoppedForDeadline=false;
   function addPeer(peer){
     if (!peer || typeof peer !== 'object') return;
     const name=first(peer.username,peer.userName,peer.user?.username,peer.user,peer.peer);
@@ -99,30 +105,52 @@ export async function searchSlskd({url,key,query,pollTimeoutMs=32000,onProgress}
 
   collect(started);
   try {
-    while(remaining()>0){
-      attempts++;
-      await wait(Math.min(attempts===1?1200:1100,remaining()));
-      if(!remaining())break;
-      const returned=await jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}/responses`,{key,timeout:Math.min(8000,remaining())});
-      collect(returned);
-      if(remaining() && (attempts%3===0||(!responses.size&&attempts>=12))){
-        try{
-          const extra=await jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}?includeResponses=true`,{key,timeout:Math.min(5000,remaining())});
-          state=extra;
-          collect(extra);
-        }catch(e){if(e.httpStatus!==404)throw e;}
+    try {
+      while(pollRemaining()>0){
+        attempts++;
+        await wait(Math.min(attempts===1?1200:1100,pollRemaining()));
+        if(!pollRemaining())break;
+        const returned=await jsonRequest(`${searchUrl}/responses`,{key,timeout:Math.min(8000,pollRemaining())});
+        collect(returned);
+        if(pollRemaining() && (attempts%3===0||(!responses.size&&attempts>=12))){
+          try{
+            const extra=await jsonRequest(`${searchUrl}?includeResponses=true`,{key,timeout:Math.min(5000,pollRemaining())});
+            state=extra;
+            collect(extra);
+          }catch(e){if(e.httpStatus!==404)throw e;}
+        }
+        onProgress?.({attempts,peers:responses.size});
+        // Older slskd versions can finalize a search before all peer responses
+        // are flushed to the API database. Allow two extra polls even when some peers have already responded.
+        completePasses=complete(state)?completePasses+1:0;
+        if(completePasses>=3)break;
       }
-      onProgress?.({attempts,peers:responses.size});
-      // Older slskd versions can finalize a search before all peer responses
-      // are flushed to the API database. Allow two extra polls even when some peers have already responded.
-      completePasses=complete(state)?completePasses+1:0;
-      if(completePasses>=3)break;
+    } catch (error) {
+      if (error?.name !== 'TimeoutError' || pollRemaining()>0) throw error;
     }
-  } catch (error) {
-    if (error?.name !== 'TimeoutError' || remaining()>0) throw error;
+
+    if (!complete(state) && remaining()>=100) {
+      try {
+        // PUT stops only this request's search. Unlike DELETE, it lets slskd
+        // finalize the record and persist the responses it already received.
+        await jsonRequest(searchUrl,{method:'PUT',key,timeout:Math.min(1000,remaining())});
+        stoppedForDeadline=true;
+        while (remaining()>0) {
+          const snapshot=await jsonRequest(`${searchUrl}?includeResponses=true`,
+            {key,timeout:Math.min(1000,remaining())});
+          state=snapshot;
+          collect(snapshot);
+          // slskd can set isComplete before it has finished writing responses.
+          if (snapshot?.endedAt || (complete(state) && responses.size>0)) break;
+          await wait(Math.min(160,remaining()));
+        }
+      } catch (error) {
+        if (error?.name!=='TimeoutError' && ![404,405,501].includes(error?.httpStatus)) throw error;
+      }
+    }
   } finally {
     // Remove only the transient search started by this request.
-    jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}`,{method:'DELETE',key,timeout:3000}).catch(()=>{});
+    jsonRequest(searchUrl,{method:'DELETE',key,timeout:3000}).catch(()=>{});
   }
 
   const normalized=normalizeSlskdResponses([...responses.values()],query);
@@ -138,12 +166,14 @@ export async function searchSlskd({url,key,query,pollTimeoutMs=32000,onProgress}
     } else if (responses.size) {
       message='Peers answered, but none returned supported audio files. Try a different query.';
     } else {
-      message='The Soulseek search completed without peer results.';
+      message=stoppedForDeadline
+        ? 'No Soulseek peer results were ready before the search deadline.'
+        : 'The Soulseek search completed without peer results.';
     }
   }
   return {...normalized,source:'slskd',searchId:id,elapsedMs:Date.now()-startedAt,
     diagnostics:{peersResponded:responses.size,rawPeerResponses:rawPeerCount,searchCompleted,
-      reportedPeerResponses,reportedFiles,searchState:state?.state ?? state?.status ?? null},
+      reportedPeerResponses,reportedFiles,stoppedForDeadline,searchState:state?.state ?? state?.status ?? null},
     message};
 }
 export async function slskdConnection({url,key}){

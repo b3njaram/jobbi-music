@@ -143,3 +143,35 @@ test('an unfinished search is reported distinctly from a completed empty search'
     assert.match(response.message, /still running/);
   });
 });
+
+test('stops its own unfinished search and reads buffered results before cleanup', async () => {
+  const id = '00000000-0000-0000-0000-000000000901';
+  let stopped = false;
+  let snapshots = 0;
+  let deleted = false;
+  await mockSlskd((req, res) => {
+    if (req.method === 'POST') return json(res, { id, state: 'InProgress' });
+    if (req.method === 'PUT' && req.url === '/api/v0/searches/' + id) {
+      stopped = true;
+      res.writeHead(200);
+      return res.end();
+    }
+    if (req.method === 'DELETE') {
+      deleted = true;
+      res.writeHead(204);
+      return res.end();
+    }
+    if (!stopped || ++snapshots===1) return json(res, { isComplete: stopped, responses: [] });
+    return json(res, {
+      isComplete: true, endedAt: '2026-12-25T22:00:00Z', fileCount: 1,
+      responses: [{ username: 'fixture-peer', files: [{ filename: 'Fixture.flac', size: 2100000 }] }]
+    });
+  }, async url => {
+    const result = await searchSlskd({ url, key: 'test-key', query: 'Fixture', pollTimeoutMs: 1000 });
+    assert.equal(result.total, 1);
+    assert.equal(result.diagnostics.stoppedForDeadline, true);
+    assert.equal(result.diagnostics.searchCompleted, true);
+    await sleep(40);
+    assert.ok(deleted);
+  });
+});
