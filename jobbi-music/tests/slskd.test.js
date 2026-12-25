@@ -34,7 +34,7 @@ test('slskd search waits for delayed peer responses instead of returning the fir
     if(req.headers['x-api-key']!=='test-key')return json(res,{error:'unauthorized'},401);
     if(req.method==='POST'&&req.url==='/api/v0/searches'){
       let data='';for await(const part of req)data+=part;
-      assert.equal(JSON.parse(data).searchText,'Kino');
+      assert.deepEqual(JSON.parse(data), { searchText: 'Kino' });
       return json(res,{id:'00000000-0000-0000-0000-000000000123'});
     }
     if(req.method==='GET'&&req.url.endsWith('/responses')){
@@ -124,5 +124,22 @@ test('keeps peer files from the initial result and every supported response shap
       response.results.map(row => row.filename).sort(),
       [initialFile, polledFile, embeddedFile].map(row => row.filename).sort()
     );
+  });
+});
+
+test('an unfinished search is reported distinctly from a completed empty search', async () => {
+  await mockSlskd((req, res) => {
+    if (req.method === 'POST') return json(res, {
+      id: '00000000-0000-0000-0000-000000000890', state: 'InProgress'
+    });
+    if (req.method === 'DELETE') { res.writeHead(204); return res.end(); }
+    return json(res, []);
+  }, async url => {
+    const response = await searchSlskd({
+      url, key: 'test-key', query: 'Fixture', pollTimeoutMs: 50
+    });
+    assert.equal(response.total, 0);
+    assert.equal(response.diagnostics.searchCompleted, false);
+    assert.match(response.message, /still running/);
   });
 });

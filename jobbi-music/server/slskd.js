@@ -63,14 +63,18 @@ function complete(state){
   const value=lower(state?.state||state?.status);
   return state?.isComplete===true||state?.completed===true||['completed','complete','cancelled','timedout','timed out','failed'].includes(value);
 }
-export async function searchSlskd({url,key,query,searchTimeoutMs=22000,onProgress}){
+export async function searchSlskd({url,key,query,pollTimeoutMs=32000,onProgress}){
   if(!/^https?:\/\//.test(url)||!key)throw new Error('slskd URL or API key is not configured');
   const base=url.replace(/\/$/,'');
-  const body={searchText:query,searchTimeout:searchTimeoutMs,responseLimit:140,fileLimit:5000,filterResponses:false};
+  // Match the web UI's request and let slskd use its own search defaults.
+  // Its search timeout is an idle timeout and is independent of our poll budget.
+  const body={searchText:query};
   const started=await jsonRequest(`${base}/api/v0/searches`,{method:'POST',key,body,timeout:9500});
   const id=started?.id;
   if(typeof id!=='string'||!/^[a-zA-Z0-9-]{10,80}$/.test(id))throw new Error('slskd did not return a valid search identifier');
   const startedAt=Date.now();
+  const deadline=startedAt+pollTimeoutMs;
+  const remaining=()=>Math.max(0,deadline-Date.now());
   const responses=new Map();
   let state=started,attempts=0,rawPeerCount=0,completePasses=0;
   function addPeer(peer){
@@ -95,14 +99,15 @@ export async function searchSlskd({url,key,query,searchTimeoutMs=22000,onProgres
 
   collect(started);
   try {
-    while(attempts<24 && Date.now()-startedAt<32000){
+    while(remaining()>0){
       attempts++;
-      await wait(attempts===1?1200:1100);
-      const returned=await jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}/responses`,{key,timeout:8000});
+      await wait(Math.min(attempts===1?1200:1100,remaining()));
+      if(!remaining())break;
+      const returned=await jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}/responses`,{key,timeout:Math.min(8000,remaining())});
       collect(returned);
-      if(attempts%3===0||(!responses.size&&attempts>=12)){
+      if(remaining() && (attempts%3===0||(!responses.size&&attempts>=12))){
         try{
-          const extra=await jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}?includeResponses=true`,{key,timeout:5000});
+          const extra=await jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}?includeResponses=true`,{key,timeout:Math.min(5000,remaining())});
           state=extra;
           collect(extra);
         }catch(e){if(e.httpStatus!==404)throw e;}
@@ -110,22 +115,36 @@ export async function searchSlskd({url,key,query,searchTimeoutMs=22000,onProgres
       onProgress?.({attempts,peers:responses.size});
       // Older slskd versions can finalize a search before all peer responses
       // are flushed to the API database. Allow two extra polls even when some peers have already responded.
-      if(complete(state)){
-        if(++completePasses>=3)break;
-      }
+      completePasses=complete(state)?completePasses+1:0;
+      if(completePasses>=3)break;
     }
-    const normalized=normalizeSlskdResponses([...responses.values()],query);
-    return {...normalized,source:'slskd',searchId:id,elapsedMs:Date.now()-startedAt,
-      diagnostics:{peersResponded:responses.size,rawPeerResponses:rawPeerCount,searchCompleted:complete(state),
-        connectionNote:responses.size?'Peer responses received':
-          'Server login does not guarantee peer reachability; verify the distributed network and configured TCP listener.'},
-      message:normalized.total?'':responses.size?
-        "Peers answered, but none returned supported audio files. Try a different query.":
-        "No Soulseek peers responded within this search window. Check slskd distributed networking and peer reachability; Invidious results appear below when available."};
+  } catch (error) {
+    if (error?.name !== 'TimeoutError' || remaining()>0) throw error;
   } finally {
     // Remove only the transient search started by this request.
     jsonRequest(`${base}/api/v0/searches/${encodeURIComponent(id)}`,{method:'DELETE',key,timeout:3000}).catch(()=>{});
   }
+
+  const normalized=normalizeSlskdResponses([...responses.values()],query);
+  const searchCompleted=complete(state);
+  const reportedPeerResponses=state?.responseCount ?? null;
+  const reportedFiles=state?.fileCount ?? null;
+  let message='';
+  if (!normalized.total) {
+    if (!searchCompleted) {
+      message='The Soulseek search was still running when Jobbi Music stopped waiting. Try again or use the alternate source.';
+    } else if (reportedFiles>0 && rawPeerCount===0) {
+      message='slskd reported files, but its response endpoint returned no peer results.';
+    } else if (responses.size) {
+      message='Peers answered, but none returned supported audio files. Try a different query.';
+    } else {
+      message='The Soulseek search completed without peer results.';
+    }
+  }
+  return {...normalized,source:'slskd',searchId:id,elapsedMs:Date.now()-startedAt,
+    diagnostics:{peersResponded:responses.size,rawPeerResponses:rawPeerCount,searchCompleted,
+      reportedPeerResponses,reportedFiles,searchState:state?.state ?? state?.status ?? null},
+    message};
 }
 export async function slskdConnection({url,key}){
   const base=url.replace(/\/$/,'');
