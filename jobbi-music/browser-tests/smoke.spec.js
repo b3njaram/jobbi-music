@@ -1306,3 +1306,23 @@ test('website appearance preferences persist without altering playback controls'
   await expect(page.locator('.search-input')).toBeVisible();
   await expect(page.locator('.player')).toBeVisible();
 });
+
+
+test('web listening workspace replaces promotional hero with cover-led content and compact mobile navigation',async({page})=>{
+  await setupMocks(page);await login(page,'testlistener');
+  await expect(page.locator('.listening-feature')).toBeVisible();
+  await expect(page.locator('.hero-card')).toHaveCount(0);
+  for(const width of [1440,768,390,320]){
+    await page.setViewportSize({width,height:844});
+    await expect(page.locator('.listening-feature')).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+    const box=await page.locator('.listening-feature').boundingBox();
+    if(width<841)expect(box.height).toBeLessThan(300);
+    await page.screenshot({path:test.info().outputPath('listening-'+width+'.png')});
+  }
+  await page.getByRole('button',{name:'Play something good'}).click();
+  await expect(page.locator('.player .seek')).toBeVisible();
+  await page.getByRole('button',{name:'More options'}).click();
+  await page.locator('.mobile-more-sheet').getByRole('button',{name:'Settings'}).click();
+  await expect(page.getByText('Streaming quality')).toBeVisible();
+});
