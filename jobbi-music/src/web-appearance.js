@@ -53,7 +53,7 @@ export function getWebPalette(appearance,systemDark){
   const {theme,accent,custom}=normalizeAppearance(appearance);
   const dark=resolveWebTheme(theme,systemDark)==='dark';
   const base=accent==='custom'?custom:WEB_ACCENTS.find(a=>a.id===accent).color;
-  const bg=dark?'#171b1b':'#f5f5f2',panel=dark?'#222727':'#ffffff';
+  const bg=dark?'#0c0c0c':'#ebebeb',panel=dark?'#080808':'#f0f0f0';
   const toward=dark?'#ffffff':'#000000';
   const readable=contrastingColor(base,[bg,panel],toward,5.5);
   const soft=mix(panel,base,dark ? .13 : .09);

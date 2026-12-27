@@ -1,0 +1,66 @@
+/* JobbiSoft's browser adapter for Feishin's GPL-3.0 UI modules.
+ * The imported modules use the original theme variable contract.
+ * See LICENSE and NOTICE.md in this directory. */
+[data-jobbi-web] .web-listening-workspace{
+ --theme-content-font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
+ --theme-font-size-md:14px;--theme-spacing-xs:5px;--theme-spacing-sm:9px;--theme-spacing-md:12px;
+ --theme-radius-md:6px;--theme-colors-foreground:var(--jb-text);--theme-colors-foreground-muted:var(--jb-muted);
+ --theme-colors-background:var(--jb-bg);--theme-colors-background-alternate:var(--jb-panel);
+ --theme-colors-surface:var(--jb-panel);--theme-colors-primary:var(--jb-accent);
+ --theme-colors-primary-filled:var(--jb-accent);--theme-colors-border:var(--jb-line);--theme-image-fit:cover;
+ --music-rail:242px;--music-content:1450px;
+ font-family:var(--theme-content-font-family)
+}
+[data-jobbi-web] .web-listening-workspace .sidebar{padding:19px 12px 110px;background:var(--theme-colors-background-alternate)}
+[data-jobbi-web] .web-listening-workspace .brand{margin-bottom:25px}
+[data-jobbi-web] .web-listening-workspace .sidebar-section{border:0;margin-bottom:8px;padding-bottom:13px}
+[data-jobbi-web] .web-listening-workspace .sidebar-heading{font-size:12px;letter-spacing:0;text-transform:none;font-weight:600;margin:8px 12px}
+[data-jobbi-web] .web-listening-workspace .nav-item{min-height:36px;padding:7px 12px;font-size:14px;font-weight:500;border-radius:6px;box-shadow:none}
+[data-jobbi-web] .web-listening-workspace .nav-item.active{box-shadow:none;background:var(--jb-soft);color:var(--theme-colors-primary-filled);font-weight:600}
+[data-jobbi-web] .web-listening-workspace .sidebar-playlists button{border-radius:6px;padding:6px 10px}
+[data-jobbi-web] .web-listening-workspace .sidebar-playlists .art{border-radius:4px}
+[data-jobbi-web] .web-listening-workspace .topbar{height:55px;padding:0 22px;backdrop-filter:blur(16px)}
+[data-jobbi-web] .web-listening-workspace .topbar-search{border:0;background:none;border-radius:6px}
+[data-jobbi-web] .web-listening-workspace .content{padding:24px 28px 44px}
+[data-jobbi-web] .web-listening-workspace .feishin-page-header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:18px;gap:10px}
+[data-jobbi-web] .web-listening-workspace .feishin-page-header h1{font-size:27px;line-height:1.3;font-weight:650;letter-spacing:-.025em;margin:0}
+[data-jobbi-web] .web-listening-workspace .feishin-page-header>span{font-size:12px;color:var(--jb-muted)}
+[data-jobbi-web] .web-listening-workspace .web-feature{grid-template-columns:minmax(130px,180px) minmax(0,1fr);padding:16px;gap:23px;border-radius:var(--theme-radius-md);margin:0 0 28px;max-height:none;background:color-mix(in srgb,var(--jb-panel) 72%,transparent)}
+[data-jobbi-web] .web-listening-workspace .feature-cover{width:100%;max-width:180px;border-radius:var(--theme-radius-md);box-shadow:none}
+[data-jobbi-web] .web-listening-workspace .feature-cover .art{border-radius:var(--theme-radius-md)}
+[data-jobbi-web] .web-listening-workspace .feature-info h1{font-size:clamp(23px,3vw,36px);margin:6px 0;letter-spacing:-.025em;line-height:1.14;font-weight:650}
+[data-jobbi-web] .web-listening-workspace .feature-info p{font-size:13px;margin:0 0 12px}
+[data-jobbi-web] .web-listening-workspace .feature-caption{font-size:11px}
+[data-jobbi-web] .web-listening-workspace .feature-current{margin-bottom:8px}
+[data-jobbi-web] .web-listening-workspace .feature-actions :is(.primary,.ghost-button){min-height:34px;padding:8px 12px;border-radius:6px}
+[data-jobbi-web] .web-listening-workspace .feature-discover{height:34px;width:34px}
+[data-jobbi-web] .web-listening-workspace .shelf-title h2,[data-jobbi-web] .web-listening-workspace .recommendation-intro h2{font-size:20px;font-weight:650;letter-spacing:-.015em}
+[data-jobbi-web] .web-listening-workspace .album-grid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:16px}
+[data-jobbi-web] .web-listening-workspace .album-card{padding:0;display:flex;flex-direction:column;height:auto;text-align:left;border-radius:6px;align-items:flex-start}
+[data-jobbi-web] .web-listening-workspace .album-card .art,[data-jobbi-web] .web-listening-workspace .album-card img{border-radius:6px}
+[data-jobbi-web] .web-listening-workspace .album-card .album-art-wrap{width:100%}
+[data-jobbi-web] .web-listening-workspace .album-card strong{font-weight:500;margin:0}
+[data-jobbi-web] .web-listening-workspace .album-card span{font-size:12px}
+[data-jobbi-web] .web-listening-workspace .player{grid-template-columns:minmax(150px,1fr) minmax(220px,1.3fr) minmax(126px,1fr);height:84px;gap:1rem;border-radius:10px;box-shadow:0 5px 22px #0003;bottom:12px}
+[data-jobbi-web] .web-listening-workspace .player-center{gap:3px;min-width:0;overflow:visible}
+[data-jobbi-web] .web-listening-workspace .player-center .playback-controls{margin:0}
+[data-jobbi-web] .web-listening-workspace .player-open .art{border-radius:6px}
+[data-jobbi-web] .web-listening-workspace .detail-artwork,[data-jobbi-web] .web-listening-workspace .detail-artwork .art{border-radius:6px}
+@media(max-width:840px){
+ [data-jobbi-web] .web-listening-workspace .content{padding:15px 14px 30px}
+ [data-jobbi-web] .web-listening-workspace .feishin-page-header{margin-bottom:12px}
+ [data-jobbi-web] .web-listening-workspace .feishin-page-header h1{font-size:23px}
+ [data-jobbi-web] .web-listening-workspace .web-feature{grid-template-columns:105px minmax(0,1fr);gap:12px;padding:12px;margin-bottom:22px}
+ [data-jobbi-web] .web-listening-workspace .feature-info h1{font-size:20px}
+ [data-jobbi-web] .web-listening-workspace .feature-info p{font-size:12px;margin-bottom:8px}
+ [data-jobbi-web] .web-listening-workspace .feature-actions{gap:6px}
+ [data-jobbi-web] .web-listening-workspace .feature-actions :is(.primary,.ghost-button){font-size:11px;min-height:30px;padding:6px 8px}
+ [data-jobbi-web] .web-listening-workspace .player{grid-template-columns:minmax(0,1fr) auto;height:auto;gap:5px;bottom:calc(62px + env(safe-area-inset-bottom));border-radius:10px;max-width:none}
+ [data-jobbi-web] .web-listening-workspace .player-center{display:contents}
+ [data-jobbi-web] .web-listening-workspace .album-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+}
+@media(max-width:360px){[data-jobbi-web] .web-listening-workspace .web-feature{grid-template-columns:86px minmax(0,1fr);padding:9px;gap:8px}}
+
+/* Exact neutral colors from Feishin default.ts and default-light.ts; user picks accent. */
+:root[data-jobbi-web][data-jobbi-theme=dark]{--jb-bg:#0c0c0c;--jb-panel:#080808;--jb-glass:#141414f2;--jb-text:#e1e1e1;--jb-muted:#969696;--jb-line:#ffffff1a}
+:root[data-jobbi-web][data-jobbi-theme=light]{--jb-bg:#ebebeb;--jb-panel:#f0f0f0;--jb-glass:#fffffff2;--jb-text:#191919;--jb-muted:#505050;--jb-line:#0000001a}
