@@ -1,0 +1,76 @@
+/* Website-only appearance controls. Keep the native shells and album artwork unchanged. */
+[data-jobbi-web] .web-appearance{
+  padding:clamp(16px,3vw,28px);
+  background:var(--jb-panel);color:var(--jb-text);border:1px solid var(--jb-line);
+  border-radius:16px;box-shadow:none;margin-bottom:20px
+}
+[data-jobbi-web] .appearance-header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:24px}
+[data-jobbi-web] .appearance-header h2{margin:0 0 5px;font-size:21px;color:var(--jb-text)}
+[data-jobbi-web] .appearance-header p{margin:0;color:var(--jb-muted);font-size:12px}
+[data-jobbi-web] .appearance-reset{color:var(--jb-accent);padding:7px 10px;min-height:36px;border:1px solid var(--jb-line);border-radius:8px;background:transparent}
+[data-jobbi-web] .appearance-field{margin:0 0 24px;padding:0;border:0;min-width:0}
+[data-jobbi-web] .appearance-field:last-child{margin-bottom:0}
+[data-jobbi-web] .appearance-field legend{font-size:13px;font-weight:650;margin:0 0 12px;color:var(--jb-text)}
+[data-jobbi-web] .appearance-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:540px}
+[data-jobbi-web] :is(.appearance-mode,.appearance-swatch){position:relative;cursor:pointer;min-width:0}
+[data-jobbi-web] :is(.appearance-mode,.appearance-swatch)>input{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+[data-jobbi-web] .appearance-mode-card{display:flex;flex-direction:column;gap:10px;padding:8px;background:var(--jb-bg);border:1px solid var(--jb-line);border-radius:12px}
+[data-jobbi-web] .appearance-mode input:checked+.appearance-mode-card{border-color:var(--jb-accent);box-shadow:0 0 0 1px var(--jb-accent)}
+[data-jobbi-web] .appearance-mode input:focus-visible+.appearance-mode-card,[data-jobbi-web] .appearance-swatch input:focus-visible+.appearance-swatch-chip{outline:2px solid var(--jb-accent);outline-offset:3px}
+[data-jobbi-web] .appearance-mode-name{display:flex;align-items:center;font-weight:600;font-size:12px;gap:5px;color:var(--jb-text);white-space:nowrap}
+[data-jobbi-web] .appearance-check{margin-left:auto;color:var(--jb-accent);flex:none}
+[data-jobbi-web] .appearance-preview{display:grid;grid-template-columns:28% 1fr;grid-template-rows:1fr 18%;aspect-ratio:1.65;background:var(--preview-bg);border-radius:6px;border:1px solid var(--jb-line);overflow:hidden;--preview-bg:#f3f4f5;--preview-panel:#fff;--preview-ink:#b3b8be;--preview-cover:#dadee2}
+[data-jobbi-web] .preview-dark{--preview-bg:#17191d;--preview-panel:#292c31;--preview-ink:#747981;--preview-cover:#454950}
+[data-jobbi-web] .preview-system{background:linear-gradient(90deg,#f3f4f5 50%,#17191d 50%);--preview-panel:#a7a9ad;--preview-ink:#7e858d;--preview-cover:#b1b3bd}
+[data-jobbi-web] .preview-sidebar{grid-row:1;display:flex;flex-direction:column;gap:8%;background:var(--preview-panel);padding:14% 15%}
+[data-jobbi-web] .preview-sidebar i,[data-jobbi-web] .preview-content>i{height:5%;min-height:3px;background:var(--preview-ink);border-radius:2px}
+[data-jobbi-web] .preview-sidebar i:first-child{width:85%;background:var(--jb-accent)}
+[data-jobbi-web] .preview-content{display:flex;flex-direction:column;gap:10%;padding:10%}
+[data-jobbi-web] .preview-content>i:first-child{width:59%}
+[data-jobbi-web] .preview-content>i:last-child{width:37%}
+[data-jobbi-web] .preview-albums{display:grid;grid-template-columns:repeat(3,1fr);gap:5%;align-items:center}
+[data-jobbi-web] .preview-albums b{aspect-ratio:1;border-radius:2px;background:var(--preview-cover)}
+[data-jobbi-web] .preview-albums b:first-child{background:var(--jb-accent)}
+[data-jobbi-web] .preview-player{grid-column:1/-1;background:var(--preview-panel);display:flex;align-items:center;justify-content:center;gap:6%}
+[data-jobbi-web] .preview-player b{width:7%;aspect-ratio:1;background:var(--jb-accent);border-radius:50%}
+[data-jobbi-web] .preview-player i{width:25%;height:13%;background:var(--preview-ink);border-radius:2px}
+[data-jobbi-web] .appearance-colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:12px 8px;max-width:660px}
+[data-jobbi-web] .appearance-swatch{display:flex;align-items:center;flex-direction:column;gap:8px;color:var(--jb-text);font-size:11px;font-weight:500;text-align:center}
+[data-jobbi-web] .appearance-swatch-chip{display:grid;place-items:center;width:37px;height:37px;background:var(--swatch);border-radius:50%;border:2px solid var(--jb-panel);box-shadow:0 0 0 1px var(--jb-line);color:#fff}
+[data-jobbi-web] .appearance-swatch-chip svg{filter:drop-shadow(0 1px 2px #000);stroke-width:3}
+[data-jobbi-web] .appearance-swatch input:checked+.appearance-swatch-chip{box-shadow:0 0 0 2px var(--jb-accent)}
+[data-jobbi-web] .appearance-custom{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px;font-size:12px;color:var(--jb-muted)}
+[data-jobbi-web] .appearance-custom-radio{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:600;color:var(--jb-text)}
+[data-jobbi-web] input[type=radio]{accent-color:var(--jb-accent)}
+[data-jobbi-web] .appearance-picker{width:38px;height:32px;padding:2px;border:1px solid var(--jb-line);background:var(--jb-bg);border-radius:7px;cursor:pointer}
+[data-jobbi-web] .appearance-hex{font-variant-numeric:tabular-nums;font-family:monospace}
+@media(max-width:480px){
+  [data-jobbi-web] .appearance-modes{gap:6px}
+  [data-jobbi-web] .appearance-mode-card{padding:5px;gap:7px}
+  [data-jobbi-web] .appearance-mode-name{font-size:11px;gap:3px}
+  [data-jobbi-web] .appearance-mode-name svg{width:12px;height:12px}
+  [data-jobbi-web] .appearance-colors{grid-template-columns:repeat(auto-fill,minmax(47px,1fr))}
+}
+
+/* Shared UI chrome uses the selected palette on desktop and mobile web. */
+:root[data-jobbi-web] :is(.admin-card,.admin-stat,.search-bar,.search-filters,.playlist-tools,.playlist-create,.playlist-edit,.track-queue-menu-content,.side-panel,.mobile-more-sheet,.removal-review-panel,.delete-recording-dialog,.transfer-card,.transfer-section,.transfer-row,.music-import-entry,.login-card,.social-card,.social-form,.social-song-panel,.social-playlist-tile,.social-profilehero,.social-detailhero,.social-invitation,.social-tabs,.blend-friend-picker,.library-shortcuts button){background:var(--jb-panel);color:var(--jb-text);border-color:var(--jb-line)}
+:root[data-jobbi-web] :is(.social-page,.recommendation-track,.track-queue-menu-content button,.mobile-more-heading,.mobile-more-sheet>button,.quality-control select,.settings-row,.settings-row select){color:var(--jb-text)}
+:root[data-jobbi-web] :is(.settings-row select,.quality-control,.mobile-more-sheet>button,.social-tabs button:hover,.track-queue-menu-content button:hover){background:var(--jb-soft);border-color:var(--jb-line)}
+:root[data-jobbi-web] :is(.app-shell,.login-page) :is(p,.album-card>span,.track-meta small,.track-album,.track-number,.track-actions,.track-header,.player-song-text span,.seek small,.sidebar-heading,.brand-soft,.account-name span,.recommendation-track-copy small,.recommendation-note,.social-secondary,.social-me small,.social-person small,.social-playlist-tile small,.social-playlist-meta){color:var(--jb-muted)}
+:root[data-jobbi-web] :is(.segmented button.selected,.track-row.is-playing .track-number,.track-row.is-playing .track-meta strong,.recommendation-track-play,.icon-button.hearted,.social-title-icon,.mobile-more-sheet>button svg,.login-promo h1 em,.admin-card-head){color:var(--jb-accent)}
+:root[data-jobbi-web] .segmented button.selected{border-color:var(--jb-accent);background:var(--jb-soft)}
+:root[data-jobbi-web] :is(.primary,.social-primary,.album-play,.social-count){background:var(--jb-accent-strong);color:#fff}
+:root[data-jobbi-web] :is(.social-tabs button.active,.social-outline:hover,.social-track.is-playing,.track-row.track-selected){background:var(--jb-soft);color:var(--jb-accent);border-color:var(--jb-line)}
+:root[data-jobbi-web] .control-on{color:var(--jb-accent)!important}
+:root[data-jobbi-web] .player .play-round{background:var(--jb-text);color:var(--jb-bg)}
+:root[data-jobbi-web] .login-page{background:var(--jb-bg);color:var(--jb-text)}
+:root[data-jobbi-web] .login-orb{opacity:.12;background:var(--jb-accent)}
+:root[data-jobbi-web] :is(.login-card,.login-head) :is(label,strong,small){color:var(--jb-text)}
+:root[data-jobbi-web] :is(.admin-card-head h2,.storage-stats b,.admin-stat b,.login-card h2){color:var(--jb-text)}
+:root[data-jobbi-web] :is(.login-card input,.settings-row select, .search-bar input, .social-form input,.social-form select,.social-form textarea){background:var(--jb-panel);color:var(--jb-text);border-color:var(--jb-line)}
+:root[data-jobbi-web] :is(.ghost-button,.social-outline,.social-icon,.playlist-tool-button){color:var(--jb-accent);border-color:var(--jb-line)}
+:root[data-jobbi-web] .icon-button:hover{color:var(--jb-accent)}
+:root[data-jobbi-web] .social-intro h1 em{background:none;color:var(--jb-accent)}
+/* The full-screen artwork player retains its dark overlay for image legibility. */
+:root[data-jobbi-web] :is(.immersive-like.hearted,.immersive-controls button.active,.immersive-detail-label,.immersive-lyrics-scroll.sync .immersive-lyric-line.active){color:var(--jb-artwork-accent)}
+:root[data-jobbi-web] .immersive-player input[type=range]{accent-color:var(--jb-artwork-accent)}

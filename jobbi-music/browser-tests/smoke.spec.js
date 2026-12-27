@@ -1294,8 +1294,8 @@ test('website appearance preferences persist without altering playback controls'
   await setupMocks(page);
   await login(page,'testlistener');
   await navigate(page,'Settings');
-  await page.locator('#web-theme').selectOption('light');
-  await page.locator('#web-accent').selectOption('teal');
+  await page.locator('.appearance-mode').filter({hasText:'Light'}).click();
+  await page.locator('.appearance-swatch').filter({hasText:'Teal'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-jobbi-theme','light');
   await expect(page.locator('html')).toHaveAttribute('data-jobbi-accent','teal');
   await page.reload();
@@ -1306,6 +1306,56 @@ test('website appearance preferences persist without altering playback controls'
   await expect(page.locator('.search-input')).toBeVisible();
   await expect(page.locator('.player')).toBeVisible();
 });
+
+test('website appearance is not injected into the native Android bridge',async({page})=>{
+  await page.addInitScript(()=>{window.JobbiAndroid={postMessage:()=>{}}});
+  await setupMocks(page);
+  await page.setViewportSize({width:390,height:844});
+  await login(page,'testlistener');
+  await expect(page.locator('html')).not.toHaveAttribute('data-jobbi-web','true');
+  await page.getByRole('button',{name:'More options'}).click();
+  await page.locator('.mobile-more-sheet').getByRole('button',{name:'Settings'}).click();
+  await expect(page.getByText('Streaming quality')).toBeVisible();
+  await expect(page.locator('.web-appearance')).toHaveCount(0);
+});
+
+test('website appearance supports custom colors, automatic mode and reset',async({page,isMobile})=>{
+  await page.emulateMedia({colorScheme:'dark'});
+  await setupMocks(page);
+  await login(page,'testlistener');
+  if(isMobile){
+    await page.getByRole('button',{name:'More options'}).click();
+    await page.locator('.mobile-more-sheet').getByRole('button',{name:'Settings'}).click();
+  }else await navigate(page,'Settings');
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-theme','dark');
+  await page.screenshot({animations:'disabled',path:test.info().outputPath('appearance-dark.png')});
+  await page.emulateMedia({colorScheme:'light'});
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-theme','light');
+  const custom=page.getByLabel('Pick custom accent color');
+  await custom.fill('#00ffbb');
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-accent','custom');
+  await expect(page.locator('.appearance-hex')).toHaveText('#00FFBB');
+  await expect(page.getByRole('radio',{name:'Custom color',exact:true})).toBeChecked();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-accent','custom');
+  if(isMobile){
+    await page.getByRole('button',{name:'More options'}).click();
+    await page.locator('.mobile-more-sheet').getByRole('button',{name:'Settings'}).click();
+  }else await navigate(page,'Settings');
+  await expect(custom).toHaveValue('#00ffbb');
+  await page.locator('.appearance-mode').filter({hasText:'Dark'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-theme','dark');
+  await page.getByRole('button',{name:'Reset appearance'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-theme','light');
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-accent','rose');
+  for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:844});
+    await expect(page.locator('.web-appearance')).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+    await page.screenshot({animations:'disabled',path:test.info().outputPath('appearance-light-'+width+'.png')});
+  }
+});
+
 
 
 test('web listening workspace replaces promotional hero with cover-led content and compact mobile navigation',async({page})=>{

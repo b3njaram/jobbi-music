@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MoreHorizontal, Album, ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, Clock3, FileUp, Disc3, Heart, Home, Library, ListMusic, LoaderCircle, LogOut, Maximize2, Music2, Pause, Play, Plus, Repeat2, Search, Settings2, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Volume2, VolumeX, Waves, X, Mic2, Radio, RefreshCw, Headphones, HardDrive, UsersRound, Trash2 } from 'lucide-react';
 import './style.css';
@@ -10,6 +10,9 @@ import PlaylistTransfer from './PlaylistTransfer.jsx';
 import {preferredDuration,cappedPosition,progressPercent,endedTooEarly,listenThresholdSeconds} from './player-math.js';
 import {restoreStream,expectedEnd} from './player-recovery.js';
 import './nowplaying.css';
+import './web-appearance.css';
+import WebAppearance from './WebAppearance.jsx';
+import {readWebAppearance,saveWebAppearance,applyWebAppearance} from './web-appearance.js';
 import {reviewDeletions,executeDeletions,pruneQueue,shuffleSongs} from './library-actions.js';
 import {prepareImageUpload} from './image-upload.js';
 import {enqueueNext,enqueueLast,reorderUpcoming,removeUpcoming,clearUpcoming,nextQueueIndex} from './play-queue.js';
@@ -358,16 +361,17 @@ function NavidromeScanFeedback({scan}) {
 
 function App() {
   const {trUi,language}=useLanguage();
-  const [webTheme,setWebTheme]=useState(()=>{try{const v=localStorage.getItem('jobbi-web-theme');return ['system','dark','light'].includes(v)?v:'system'}catch{return 'system'}});
-  const [webAccent,setWebAccent]=useState(()=>{try{const v=localStorage.getItem('jobbi-web-accent');return ['rose','violet','blue','teal'].includes(v)?v:'rose'}catch{return 'rose'}});
-  useEffect(()=>{
+  const [webAppearance,setWebAppearance]=useState(()=>{try{return readWebAppearance(window.localStorage)}catch{return readWebAppearance(undefined)}});
+  useLayoutEffect(()=>{
     if(isNativeAndroid())return;
     const root=document.documentElement,media=window.matchMedia('(prefers-color-scheme: dark)');
-    const apply=()=>{root.dataset.jobbiWeb='true';root.dataset.jobbiTheme=webTheme==='system'?(media.matches?'dark':'light'):webTheme;root.dataset.jobbiAccent=webAccent};
-    apply();media.addEventListener('change',apply);
-    try{localStorage.setItem('jobbi-web-theme',webTheme);localStorage.setItem('jobbi-web-accent',webAccent)}catch{}
-    return ()=>media.removeEventListener('change',apply);
-  },[webTheme,webAccent]);
+    const apply=()=>{const palette=applyWebAppearance(root,webAppearance,media.matches);document.querySelector('meta[name="theme-color"]')?.setAttribute('content',palette.bg)};
+    apply();
+    if(media.addEventListener)media.addEventListener('change',apply);
+    else media.addListener(apply);
+    try{saveWebAppearance(window.localStorage,webAppearance)}catch{}
+    return ()=>{if(media.removeEventListener)media.removeEventListener('change',apply);else media.removeListener(apply)};
+  },[webAppearance]);
   const [mobileMore,setMobileMore]=useState(false);
   const [nowPlayingOpen,setNowPlayingOpen]=useState(false),[nowPlayingMode,setNowPlayingMode]=useState('artwork'),[lyricsLoading,setLyricsLoading]=useState(false);
   const [user,setUser]=useState(undefined),[page,setPage]=useState(()=>{const id=new URLSearchParams(window.location.search).get('community');return id&&/^[0-9a-f-]{36}$/i.test(id)?{id:'social',idValue:id}:{id:'home'}}),[home,setHome]=useState(null),[loading,setLoading]=useState(false),[detail,setDetail]=useState(null),[starred,setStarred]=useState(new Set());
@@ -1217,7 +1221,7 @@ function App() {
     </div>)}</div>
   </section>}</>;
   if(page.id==='social')main=<SocialSpace api={api} user={user} currentTrack={currentTrack} deletedSongIds={deletedSongIds} playTracks={playTracks} onSave={androidApp?saveOffline:undefined} nativePlaylists={home?.playlists||[]} initialPlaylistId={page.idValue} onDeleteRecording={song=>bulkAction('delete-recording',[song])} onProfileUpdate={updateSocialProfile} onDiscoverMusic={()=>{setSearchTab('soulseek');setPage({id:'search'})}}/>;
-  if(page.id==='settings')main=<section className="admin-page"><div className="page-title"><div className="eyebrow">{trUi("MY ACCOUNT")}</div><h1>{trUi("Settings")}<span className="spark-dot">.</span></h1><p>{trUi("Your personal listening preferences.")}</p></div><div className="admin-card"><h2>{trUi('Signed in as')} {user.username}</h2><p>{trUi('Role:')} {trUi(user.admin?"Administrator":"Listener")}. Your playlists, favorites and playback history are managed by Navidrome.</p>{!androidApp&&<><div className="settings-row"><label htmlFor="web-theme">{trUi("Appearance")}</label><select id="web-theme" value={webTheme} onChange={e=>setWebTheme(e.target.value)}><option value="system">{trUi("System")}</option><option value="dark">{trUi("Dark")}</option><option value="light">{trUi("Light")}</option></select></div><div className="settings-row"><label htmlFor="web-accent">{trUi("Accent color")}</label><select id="web-accent" value={webAccent} onChange={e=>setWebAccent(e.target.value)}><option value="rose">{trUi("Rose")}</option><option value="violet">{trUi("Violet")}</option><option value="blue">{trUi("Blue")}</option><option value="teal">{trUi("Teal")}</option></select></div></>}<div className="settings-row"><label htmlFor="personal-quality">{trUi("Streaming quality")}</label><select id="personal-quality" value={quality} onChange={e=>changeQuality(e.target.value)}><option value="original">{trUi("Original / lossless where supported")}</option><option value="balanced">{trUi("High quality · 320 kbps")}</option><option value="saver">{trUi("Data saver · 128 kbps")}</option></select></div><div className="settings-row"><label htmlFor="personal-sleep-timer">{trUi("Sleep timer")}</label><select id="personal-sleep-timer" aria-label={trUi("Sleep timer")} value={sleepMinutes} onChange={e=>changeSleepTimer(e.target.value)}>
+  if(page.id==='settings')main=<section className="admin-page"><div className="page-title"><div className="eyebrow">{trUi("MY ACCOUNT")}</div><h1>{trUi("Settings")}<span className="spark-dot">.</span></h1><p>{trUi("Your personal listening preferences.")}</p></div>{!androidApp&&<WebAppearance appearance={webAppearance} onChange={setWebAppearance}/>}<div className="admin-card"><h2>{trUi('Signed in as')} {user.username}</h2><p>{trUi('Role:')} {trUi(user.admin?"Administrator":"Listener")}. Your playlists, favorites and playback history are managed by Navidrome.</p><div className="settings-row"><label htmlFor="personal-quality">{trUi("Streaming quality")}</label><select id="personal-quality" value={quality} onChange={e=>changeQuality(e.target.value)}><option value="original">{trUi("Original / lossless where supported")}</option><option value="balanced">{trUi("High quality · 320 kbps")}</option><option value="saver">{trUi("Data saver · 128 kbps")}</option></select></div><div className="settings-row"><label htmlFor="personal-sleep-timer">{trUi("Sleep timer")}</label><select id="personal-sleep-timer" aria-label={trUi("Sleep timer")} value={sleepMinutes} onChange={e=>changeSleepTimer(e.target.value)}>
     <option value={0}>{trUi("Off")}</option><option value={15}>{trUi("15 minutes")}</option><option value={30}>{trUi("30 minutes")}</option><option value={45}>{trUi("45 minutes")}</option><option value={60}>{trUi("1 hour")}</option>
   </select><p className="settings-help">{trUi("Pauses music automatically. The browser tab must stay open.")}</p></div><button className="ghost-button" onClick={logout}>{trUi("Sign out")}</button></div></section>;
   if(page.id==='admin'&&user.admin)main=<section className="admin-page"><div className="page-title"><div className="eyebrow">{trUi("PRIVATE SERVER OPERATIONS")}</div><h1>{trUi("Admin console")}<span className="spark-dot">.</span></h1><p>{trUi("Manage your music service, storage and access.")}</p></div>
