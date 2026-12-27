@@ -1,4 +1,13 @@
 export const ES={
+  "Appearance": "Apariencia",
+  "System": "Sistema",
+  "Dark": "Oscuro",
+  "Light": "Claro",
+  "Accent color": "Color de acento",
+  "Rose": "Rosa",
+  "Violet": "Violeta",
+  "Blue": "Azul",
+  "Teal": "Verde azulado",
   "Delete recordings permanently": "Eliminar grabaciones permanentemente",
   "Delete recording permanently from shared NAS": "Eliminar grabación permanentemente del NAS compartido",
   "Delete recording": "Eliminar grabación",

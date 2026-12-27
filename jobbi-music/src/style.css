@@ -733,3 +733,56 @@ html,body,#root{width:100%;max-width:100%;min-width:0;overflow-x:clip}
 .playlist-mosaic{width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));overflow:hidden;border-radius:inherit;background:#222}
 .playlist-mosaic.single{grid-template-columns:1fr;grid-template-rows:1fr}
 .playlist-mosaic .art{width:100%;height:100%;min-width:0;aspect-ratio:1;border-radius:0}
+
+/* Website-only listening surface. Native Android keeps its original layout;
+   native iOS does not load this website stylesheet. */
+:root[data-jobbi-web]{
+ --jb-bg:#121218;--jb-panel:#202029;--jb-glass:rgba(31,31,41,.88);
+ --jb-text:#f6f5fa;--jb-muted:#aaa8b5;--jb-line:rgba(255,255,255,.10);
+ --jb-accent:#f17b9a;--jb-accent-strong:#ce4c74;--jb-soft:rgba(241,123,154,.14);
+ color-scheme:dark;background:var(--jb-bg);color:var(--jb-text)
+}
+:root[data-jobbi-web][data-jobbi-theme=light]{
+ color-scheme:light;--jb-bg:#f7f6f9;--jb-panel:#fff;--jb-glass:rgba(255,255,255,.89);
+ --jb-text:#242330;--jb-muted:#666473;--jb-line:rgba(40,32,53,.13);
+ --jb-accent:#a83260;--jb-accent-strong:#a83260;--jb-soft:rgba(168,50,96,.10)
+}
+:root[data-jobbi-accent=violet]{--jb-accent:#b6a1ff;--jb-accent-strong:#8057d7;--jb-soft:rgba(145,113,238,.15)}
+:root[data-jobbi-accent=blue]{--jb-accent:#86baff;--jb-accent-strong:#356ec6;--jb-soft:rgba(85,147,236,.15)}
+:root[data-jobbi-accent=teal]{--jb-accent:#68d9c8;--jb-accent-strong:#167e72;--jb-soft:rgba(39,170,152,.15)}
+:root[data-jobbi-theme=light][data-jobbi-accent=violet]{--jb-accent:#6740b3}
+:root[data-jobbi-theme=light][data-jobbi-accent=blue]{--jb-accent:#2859ae}
+:root[data-jobbi-theme=light][data-jobbi-accent=teal]{--jb-accent:#126d63}
+[data-jobbi-web] .app-shell{position:relative;isolation:isolate;background:var(--jb-bg);color:var(--jb-text)}
+[data-jobbi-web] .app-shell:before{content:"";position:fixed;pointer-events:none;z-index:-1;inset:0;background-image:var(--album-backdrop,none);background-position:65% 15%;background-size:cover;filter:blur(88px) saturate(1.2);opacity:.12;mask-image:linear-gradient(#000,transparent 85%)}
+[data-jobbi-web] .sidebar{background:var(--jb-glass);border-color:var(--jb-line);backdrop-filter:blur(22px);padding-top:24px}
+[data-jobbi-web] .brand{margin-bottom:32px}
+[data-jobbi-web] .sidebar-section{margin-bottom:24px}
+[data-jobbi-web] .nav-item,[data-jobbi-web] .sidebar-playlists button,[data-jobbi-web] .icon-button{color:var(--jb-muted)}
+[data-jobbi-web] .nav-item:hover,[data-jobbi-web] .nav-item.active{background:var(--jb-soft);color:var(--jb-accent)}
+[data-jobbi-web] .topbar{background:var(--jb-glass);border-color:var(--jb-line);height:68px}
+[data-jobbi-web] .topbar-search{width:42px;height:42px;display:grid;place-items:center;background:var(--jb-soft);border-radius:50%;color:var(--jb-accent)}
+[data-jobbi-web] .brand-symbol{background:linear-gradient(135deg,var(--jb-accent),var(--jb-accent-strong))}
+[data-jobbi-web] .spark-dot,[data-jobbi-web] .eyebrow,[data-jobbi-web] .icon-button.hearted{color:var(--jb-accent)}
+[data-jobbi-web] .primary{background:var(--jb-accent-strong);color:#fff}
+[data-jobbi-web] .track-row:hover,[data-jobbi-web] .track-row.selected,[data-jobbi-web] .track-selected{background:var(--jb-soft)}
+[data-jobbi-web] input[type=range],[data-jobbi-web] input[type=checkbox]{accent-color:var(--jb-accent)}
+[data-jobbi-web] .player{background:var(--jb-glass);border:1px solid var(--jb-line);box-shadow:0 12px 38px rgba(0,0,0,.15);backdrop-filter:blur(32px)}
+[data-jobbi-web] .album-card img,[data-jobbi-web] .art img{border-radius:13px}
+[data-jobbi-web] .immersive-lyric-line.current,[data-jobbi-web] .immersive-lyric-line.active{color:var(--jb-accent)}
+@media(min-width:850px){
+ [data-jobbi-web] .app-shell{padding-bottom:130px}
+ [data-jobbi-web] .player{bottom:15px;left:18px;right:18px;border-radius:22px;min-height:94px}
+ [data-jobbi-web] .sidebar{height:calc(100vh - 125px);width:224px;flex-basis:224px}
+ [data-jobbi-web] .content{padding-top:30px}
+}
+[data-jobbi-theme=light] :is(.admin-card,.admin-stat,.search-bar,.search-filters,.playlist-tools,.playlist-create,.playlist-edit,.track-queue-menu-content,.side-panel,.mobile-more-sheet,.removal-review-panel,.delete-recording-dialog,.transfer-card,.transfer-section,.transfer-row,.music-import-entry,.login-card,.social-card,.social-form,.social-song-panel,.social-playlist-tile,.social-profilehero,.social-detailhero,.social-invitation,.social-track,.social-person,.blend-friend-picker){background:var(--jb-panel);color:var(--jb-text);border-color:var(--jb-line)}
+[data-jobbi-theme=light] :is(.content,.sidebar,.topbar,.player,.side-panel,.login-card,.mobile-more-sheet) :is(h1,h2,h3,h4,strong,label){color:var(--jb-text)}
+[data-jobbi-theme=light] :is(.content,.sidebar,.topbar,.player,.side-panel,.login-card,.mobile-more-sheet) :is(p,small,.connected,.brand-soft,.sidebar-heading,.account-name span,.track-artist-link,.player-song-text span){color:var(--jb-muted)}
+[data-jobbi-theme=light] :is(input:not([type=range]):not([type=checkbox]),select,textarea){background:var(--jb-panel);border-color:var(--jb-line);color:var(--jb-text)}
+[data-jobbi-theme=light] :is(.ghost-button,.playlist-tool-button,.search-actions button,.quality-control,.social-outline,.social-secondary){background:var(--jb-soft);color:var(--jb-accent);border-color:var(--jb-line)}
+[data-jobbi-theme=light] :is(.hero-card,.detail-hero){background:linear-gradient(125deg,var(--jb-panel),var(--jb-soft));border-color:var(--jb-line);color:var(--jb-text)}
+[data-jobbi-theme=light] .login-layout{background:var(--jb-bg);color:var(--jb-text)}
+[data-jobbi-theme=light] .track-row{border-color:var(--jb-line);color:var(--jb-text)}
+[data-jobbi-theme=light] .track-row:hover{background:var(--jb-soft)}
+[data-jobbi-web] :focus-visible{outline-color:var(--jb-accent)}

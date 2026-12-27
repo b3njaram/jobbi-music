@@ -1288,3 +1288,21 @@ test('web profile picture accepts oversized photo and uploads only compressed JP
   expect(uploaded.size).toBeLessThanOrEqual(1048576);
   expect(errors).toEqual([]);
 });
+
+test('website appearance preferences persist without altering playback controls',async({page,isMobile})=>{
+  test.skip(isMobile,'desktop settings navigation fixture');
+  await setupMocks(page);
+  await login(page,'testlistener');
+  await navigate(page,'Settings');
+  await page.locator('#web-theme').selectOption('light');
+  await page.locator('#web-accent').selectOption('teal');
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-theme','light');
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-accent','teal');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-theme','light');
+  await expect(page.locator('html')).toHaveAttribute('data-jobbi-accent','teal');
+  await expect(page.locator('.topbar-search')).toBeVisible();
+  await page.locator('.topbar-search').click();
+  await expect(page.locator('.search-input')).toBeVisible();
+  await expect(page.locator('.player')).toBeVisible();
+});
