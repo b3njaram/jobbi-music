@@ -10,7 +10,7 @@ async function setupMocks(page,{staleImports=false,favoriteSongIds=[]}={}){
     playlistEntries:[
       {id:'s1',title:'Kino',artist:'Test Artist',duration:180,album:'Test Album'},
       {id:'s2',title:'Another Song',artist:'Other Artist',duration:210,album:'Different Album'}],
-    stars:new Set(favoriteSongIds),addedTracks:[],quarantined:[],removedIndices:[],artworkUploads:[],musicRequests:[],imports:old,fallbackJobs:[],savedJobs:[],weatherRequests:[],scrobbles:[],
+    stars:new Set(favoriteSongIds),addedTracks:[],quarantined:[],deleted:[],deletionReviews:[],removedIndices:[],artworkUploads:[],musicRequests:[],imports:old,fallbackJobs:[],savedJobs:[],weatherRequests:[],scrobbles:[],
     scanStatus:{scanning:false,count:0,folderCount:0,lastScan:'2026-11-19T17:00:00Z'}};
   await page.route('**/api/**',async route=>{
     const req=route.request();
@@ -95,7 +95,8 @@ async function setupMocks(page,{staleImports=false,favoriteSongIds=[]}={}){
       return reply({ok:true,trackingSaved:true});
     }
 
-    if(pathname==='/api/songs/s1/removal-impact'&&method==='GET')
+    if(pathname==='/api/songs/s1/removal-impact'&&method==='GET'){
+      state.deletionReviews.push(url.searchParams.get('mode'));
       return reply({song:{id:'s1',title:'Kino',artist:'Test Artist'},
         references:[
           {id:'p1',kind:'navidrome',name:'Favorites Mix',owner:'listener',own:true,private:true,restricted:false},
@@ -103,7 +104,12 @@ async function setupMocks(page,{staleImports=false,favoriteSongIds=[]}={}){
           {id:null,kind:'social',name:'Private playlist (name hidden)',owner:null,own:false,private:true,restricted:true}
         ],referenceCount:3,hiddenPrivateCount:1,incompleteScope:true,
         warning:'Other users may have private Navidrome playlists that cannot be inspected.',
-        ticket:'test-signed-removal-ticket',confirmation:'REMOVE_FROM_SHARED_LIBRARY'});
+        ticket:'test-signed-removal-ticket',confirmation:url.searchParams.get('mode')==='delete'?'PERMANENT_DELETE_FROM_SHARED_LIBRARY':'REMOVE_FROM_SHARED_LIBRARY'});}
+    if(pathname==='/api/songs/s1/delete'&&method==='POST'){
+      if(body.ticket!=='test-signed-removal-ticket'||body.confirm!=='PERMANENT_DELETE_FROM_SHARED_LIBRARY')return reply({error:'Confirmation missing'},400);
+      state.deleted.push({username:state.session?.username,id:'s1'});
+      return reply({deleted:true,id:'s1',scanRequested:true,indexingPending:true});
+    }
     if(pathname==='/api/songs/s1/quarantine'&&method==='POST'){
       if(body.ticket!=='test-signed-removal-ticket'||body.confirm!=='REMOVE_FROM_SHARED_LIBRARY')
         return reply({error:'Confirmation missing'},400);
@@ -241,6 +247,10 @@ test('home recommendations show weekly/monthly, personal and daily mixes and opt
   await expect(page.getByRole('heading',{name:'Evening Mix'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Play Weekly favorite from Top This Week'})).toBeVisible();
   expect(state.weatherRequests.every(city=>city==='')).toBe(true);
+  await page.getByRole('button',{name:'Top This Week',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Top This Week',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Shuffle',exact:true}).first()).toBeEnabled();
+  await page.getByRole('button',{name:'Listen Now',exact:true}).last().click();
   await page.getByRole('textbox',{name:'City for weather-based music'}).fill('El Paso');
   await page.getByRole('button',{name:'Use this city'}).click();
   await expect(page.getByRole('heading',{name:'Rainy Day Mix'})).toBeVisible();
@@ -264,29 +274,32 @@ test('playlist removal shows verified result without deleting NAS music',async({
   expect(errors).toEqual([]);
 });
 
-test('ordinary listener sees playlist owners before removing a NAS recording',async({page})=>{
+test('ordinary listener permanently deletes a recording using a simple Yes/No confirmation',async({page})=>{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const state=await setupMocks(page);
   await login(page,'listener');
-  await navigate(page,'Discover');
+  await page.locator('.topbar-search').click();
+  await expect(page.locator('.topbar-search')).toHaveText('');
   await page.getByPlaceholder('Songs, artists, albums...').fill('Kino');
   const row=page.locator('.track-row').first();
   await expect(row).toBeVisible();
-  await row.getByRole('button',{name:/Remove Kino.*from shared server/}).click();
-  const dialog=page.getByRole('dialog',{name:'Review shared recording removal'});
+  await row.getByRole('button',{name:'Delete recording: Kino'}).click();
+  const dialog=page.getByRole('dialog',{name:'Delete permanently?'});
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/You have this song in Favorites Mix/)).toBeVisible();
-  await expect(dialog.getByText(/bob has this song in Shared Hits/)).toBeVisible();
-  await expect(dialog.getByText(/private playlist \(name hidden\)/)).toBeVisible();
-  await expect(dialog.getByText(/private Navidrome playlists that cannot be inspected/)).toBeVisible();
-  expect(state.quarantined).toHaveLength(0);
-  await dialog.getByRole('button',{name:'Cancel removal'}).click();
-  expect(state.quarantined).toHaveLength(0);
-  await row.getByRole('button',{name:/Remove Kino.*from shared server/}).click();
-  await dialog.getByRole('textbox',{name:'Type REMOVE to confirm'}).fill('REMOVE');
-  await dialog.getByRole('button',{name:'Move to quarantine'}).click();
-  await expect.poll(()=>state.quarantined.length).toBe(1);
-  expect(state.quarantined[0]).toEqual({username:'listener',id:'s1'});
+  await expect(dialog.getByText(/shared NAS for everyone/)).toBeVisible();
+  await expect(dialog.getByText(/3 known playlist or favorite references/)).toBeVisible();
+  await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  expect(state.deleted).toHaveLength(0);
+  await dialog.getByRole('button',{name:'No',exact:true}).click();
+  expect(state.deleted).toHaveLength(0);
+  await row.getByRole('button',{name:'Delete recording: Kino'}).click();
+  await dialog.getByRole('button',{name:'Yes, delete'}).click();
+  await expect.poll(()=>state.deleted.length).toBe(1);
+  expect(state.deleted[0]).toEqual({username:'listener',id:'s1'});
+  expect(state.deletionReviews).toEqual(['delete','delete']);
+  expect(state.quarantined).toEqual([]);
+  await expect(page.getByText(/permanently deleted from the NAS/)).toBeVisible();
+  await expect(page.getByText('Kino',{exact:true})).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -388,7 +401,7 @@ test('Soulseek search presents peer results instead of raw JSON',async({page})=>
 async function mockSocial(page,{initialInvite=false}={}){
   const state={
     me:{username:'listener',display_name:'Listener',bio:'',discoverable:true,blend_opt_in:false,has_avatar:false},
-    friends:[{username:'bob',display_name:'Bob',blend_opt_in:true,has_avatar:false}],
+    friends:[{username:'bob',display_name:'Bob',blend_opt_in:true,has_avatar:false},{username:'dan',display_name:'Dan',blend_opt_in:true,has_avatar:false}],
     incoming:[{username:'cathy',display_name:'Cathy'}],outgoing:[],
     playlists:[],playlistInvitations:initialInvite?[{id:'00000000-0000-0000-0000-000000000777',playlist_id:'00000000-0000-0000-0000-000000000778',title:'Shared with Listener',sender:'bob',can_edit:true}]:[],
     discover:[{id:'00000000-0000-0000-0000-000000000111',title:'Public jams',description:'Come listen',owner:'bob',visibility:'public',kind:'manual',song_count:2}],
@@ -464,6 +477,7 @@ async function mockSocial(page,{initialInvite=false}={}){
     if(path==='/blend/picks'&&method==='POST'){state.me.blend_opt_in=true;return reply({optedIn:true,contributed:3});}
     if(path==='/blend/picks'&&method==='DELETE'){state.me.blend_opt_in=false;return reply({optedOut:true});}
     if(path==='/blends'&&method==='POST'){
+      if(!Array.isArray(body.usernames)||!body.usernames.includes('bob')||!body.usernames.includes('dan'))return reply({error:'Choose friends'},400);
       const p={id:'00000000-0000-0000-0000-000000000125',title:'Blend · listener + bob',visibility:'private',kind:'blend',owner:'listener',song_count:2};
       state.playlists.unshift(p);state.details[p.id]={playlist:p,tracks:[{id:'1',track_id:'s1',title:'Kino',artist:'Test Artist',added_by:'listener'}],members:[{username:'bob',can_edit:false}]};
       return reply({id:p.id,count:2},201);
@@ -500,7 +514,8 @@ test('Community friend requests, opt-in blends, profile stats and profile pictur
   await expect(page.getByText('@cathy').first()).toBeVisible();
   await page.getByRole('button',{name:'Blends',exact:true}).click();
   await page.getByRole('button',{name:'Share my favorites for blends'}).click();
-  await page.getByLabel('Blend with').selectOption('bob');
+  await page.getByRole('checkbox',{name:/Bob/}).check();
+  await page.getByRole('checkbox',{name:/Dan/}).check();
   await page.getByRole('button',{name:'Make blend'}).click();
   await expect(page.getByRole('heading',{name:/Blend · listener/})).toBeVisible();
   await page.getByRole('button',{name:'My profile',exact:true}).click();

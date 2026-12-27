@@ -1,7 +1,7 @@
 import {useLanguage} from './i18n.jsx';
 import React,{useEffect,useRef,useMemo,useState} from 'react';
 import {cappedPosition,progressPercent} from './player-math.js';
-import {ArrowDown,ArrowDownToLine,ArrowUp,ChevronDown,Clock3,Disc3,Heart,ListMusic,Maximize2,Mic2,MoreHorizontal,Pause,Play,Plus,Repeat2,Share2,Shuffle,SkipBack,SkipForward,Volume2,Waves,X,Check} from 'lucide-react';
+import {ArrowDown,ArrowDownToLine,ArrowUp,ChevronDown,Clock3,Disc3,Heart,ListMusic,Maximize2,Mic2,MoreHorizontal,Pause,Play,Plus,Repeat2,Share2,Shuffle,SkipBack,SkipForward,Volume2,Waves,X,Check,Trash2} from 'lucide-react';
 const duration = s => {
   const x=Math.max(0,Math.floor(Number(s)||0));return `${Math.floor(x/60)}:${String(x%60).padStart(2,'0')}`;
 };
@@ -18,7 +18,7 @@ export default function NowPlaying({
   lyrics,lyricsLoading=false,mode,setMode,onClose,onToggle,onNext,onPrev,
   onSeek,onSelect,onMove,onRemove,onClear,onPlayNext,onAddToQueue,
   sleepMinutes=0,onSleepTimer,onFavorite,favorited,onAdd,onDownload,
-  shuffle,repeat,onShuffle,onRepeat,onShare,onArtist,onAlbum
+  shuffle,repeat,onShuffle,onRepeat,onShare,onArtist,onAlbum,onDeleteRecording
 }){
   const {trUi}=useLanguage();
   const lines=lyrics?.lines||[];
@@ -27,6 +27,9 @@ export default function NowPlaying({
   const dialog=useRef(null);
   const [menuOpen,setMenuOpen]=useState(false);
   const artwork=artUrl(track);
+  const swipeStart=useRef(null);
+  const swipeDownStart=event=>{const t=event.touches[0];swipeStart.current=event.touches.length===1&&!event.target.closest('button,input,a')?{x:t.clientX,y:t.clientY}:null};
+  const swipeDownEnd=event=>{const start=swipeStart.current;swipeStart.current=null;const t=event.changedTouches[0];if(start&&t&&t.clientY-start.y>65&&t.clientY-start.y>Math.abs(t.clientX-start.x)*1.4)onClose()};
   useEffect(()=>{if(!dialog.current)return;const prev=document.activeElement;dialog.current.focus({preventScroll:true});return()=>prev?.focus?.({preventScroll:true})},[]);
   useEffect(()=>{
     const previous=document.body.style.overflow;
@@ -43,7 +46,7 @@ export default function NowPlaying({
   return <div className="immersive-player" role="dialog" aria-modal="true" aria-label={trUi("Now playing")} tabIndex={-1} ref={dialog}>
     <div className="immersive-backdrop" style={artwork?{backgroundImage:`linear-gradient(160deg,rgba(21,15,27,.6),rgba(14,13,20,.93)),url("${artwork}")`}:{}}/>
     <div className="immersive-shell">
-      <header className="immersive-top">
+      <header className="immersive-top" onTouchStart={swipeDownStart} onTouchEnd={swipeDownEnd} onTouchCancel={()=>{swipeStart.current=null}}>
         <button className="immersive-top-button" aria-label={trUi("Close now playing")} onClick={onClose}><ChevronDown size={25}/></button>
         <div className="immersive-heading"><span>{trUi("NOW PLAYING")}</span><button className="immersive-album-link" onClick={onAlbum} title={trUi("See album songs")}>{track.album||'Jobbi Music'}</button></div>
         <button className="immersive-top-button" aria-label={trUi("Track options")} aria-expanded={menuOpen} onClick={()=>setMenuOpen(v=>!v)}><MoreHorizontal size={25}/></button>
@@ -61,11 +64,12 @@ export default function NowPlaying({
           </select>
         </div>
         {onDownload&&<button onClick={()=>{onDownload();setMenuOpen(false)}}><ArrowDownToLine size={18}/> {trUi("Save offline")}</button>}
+        {onDeleteRecording&&<button onClick={()=>{setMenuOpen(false);onDeleteRecording()}}><Trash2 size={18}/> {trUi("Delete recording")}</button>}
         <button onClick={()=>{onShare();setMenuOpen(false)}}><Share2 size={18}/> {trUi("Copy track details")}</button>
       </div>}
       <div className="immersive-grid">
         <section className="immersive-art-area">
-          <div className={`immersive-art ${playing?'is-playing':''}`}>
+          <div className={`immersive-art ${playing?'is-playing':''}`} onTouchStart={swipeDownStart} onTouchEnd={swipeDownEnd} onTouchCancel={()=>{swipeStart.current=null}}>
             {artwork?<img src={artwork} alt={`${track.album||track.title} cover art`}/>:<div className="immersive-art-fallback"><Disc3 size={110}/></div>}
             <div className="immersive-art-glow"/>
           </div>

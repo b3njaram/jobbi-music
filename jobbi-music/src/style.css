@@ -711,3 +711,25 @@ html,body,#root{width:100%;max-width:100%;min-width:0;overflow-x:clip}
   .library-scan-feedback-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .library-scan-feedback-metrics strong {font-size:20px}
 }
+
+/* Compact search shortcut and native-style confirmation. */
+.topbar .topbar-search{display:grid;place-items:center;width:36px;min-width:0;height:36px;padding:0;flex:0 0 36px;border:0;background:transparent;border-radius:9px;color:var(--muted,#a5a1ab)}
+.topbar .topbar-search:hover,.topbar .topbar-search:focus-visible{background:rgba(255,255,255,.07);color:#fff}
+.delete-recording-dialog{box-sizing:border-box;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;margin:auto;padding:25px;border:1px solid #393641;border-radius:20px;background:#19181e;color:#f4f2f5;box-shadow:0 20px 80px #0009}
+.delete-recording-dialog::backdrop{background:#000a;backdrop-filter:blur(4px)}
+.delete-recording-dialog h2{margin:0 0 12px;font-size:1.4rem}
+.delete-recording-dialog p{font-size:.9rem;line-height:1.55;margin:0 0 12px;color:#d2cdd6}
+.delete-recording-dialog .delete-recording-name{font-weight:650;color:#fff;overflow-wrap:anywhere}
+.delete-recording-dialog .delete-recording-usage{font-size:.8rem;color:#a7a0ad}
+.delete-recording-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.delete-recording-actions button{min-width:80px}
+.delete-recording-confirm.primary{background:#bd3455;color:white}
+.shelf-open-title{display:inline-flex;align-items:center;gap:7px;border:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.shelf-open-title:hover{color:var(--accent,#ec779e)}
+.shelf-detail-actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+.detail-shuffle{margin-left:8px}
+.recommendation-track.is-playing,.social-track.is-playing{background:rgba(232,104,143,.15);box-shadow:inset 3px 0 #ec779e}
+
+.playlist-mosaic{width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));overflow:hidden;border-radius:inherit;background:#222}
+.playlist-mosaic.single{grid-template-columns:1fr;grid-template-rows:1fr}
+.playlist-mosaic .art{width:100%;height:100%;min-width:0;aspect-ratio:1;border-radius:0}
