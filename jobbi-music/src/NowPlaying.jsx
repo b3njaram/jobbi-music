@@ -14,7 +14,7 @@ const activeLineAt=(lines,sec)=>{
 };
 
 export default function NowPlaying({
-  track,queue=[],currentIndex=0,playing,position=0,length=0,
+  webLayout=false,track,queue=[],currentIndex=0,playing,position=0,length=0,
   lyrics,lyricsLoading=false,mode,setMode,onClose,onToggle,onNext,onPrev,
   onSeek,onSelect,onMove,onRemove,onClear,onPlayNext,onAddToQueue,
   sleepMinutes=0,onSleepTimer,onFavorite,favorited,onAdd,onDownload,
@@ -43,7 +43,7 @@ export default function NowPlaying({
     lyricRefs.current[lineIndex]?.scrollIntoView({block:'center',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   },[lineIndex,mode,track?.id]);
   if(!track)return null;
-  return <div className="immersive-player" role="dialog" aria-modal="true" aria-label={trUi("Now playing")} tabIndex={-1} ref={dialog}>
+  return <div className={'immersive-player'+(webLayout?' web-now-playing':'')} role="dialog" aria-modal="true" aria-label={trUi("Now playing")} tabIndex={-1} ref={dialog}>
     <div className="immersive-backdrop" style={artwork?{backgroundImage:`linear-gradient(160deg,rgba(21,15,27,.6),rgba(14,13,20,.93)),url("${artwork}")`}:{}}/>
     <div className="immersive-shell">
       <header className="immersive-top" onTouchStart={swipeDownStart} onTouchEnd={swipeDownEnd} onTouchCancel={()=>{swipeStart.current=null}}>
@@ -85,13 +85,17 @@ export default function NowPlaying({
             <button onClick={onNext} title={trUi("Next")} aria-label={trUi("Next song")}><SkipForward size={31} fill="currentColor"/></button>
             <button className={repeat?'active':''} onClick={onRepeat} title={trUi("Repeat")} aria-label={trUi("Repeat")}><Repeat2 size={20}/></button>
           </div>
-          <div className="immersive-bottom-actions">
+          {!webLayout&&(<div className="immersive-bottom-actions">
             <button onClick={()=>setMode('lyrics')} className={mode==='lyrics'?'selected':''} aria-label={trUi("Show lyrics")}><Mic2 size={21}/><span>{trUi("Lyrics")}</span></button>
             <button onClick={()=>setMode('artwork')} className={mode==='artwork'?'selected':''} aria-label={trUi("Show artwork")}><Disc3 size={21}/><span>{trUi("Artwork")}</span></button>
             <button onClick={()=>setMode('queue')} className={mode==='queue'?'selected':''} aria-label={trUi("Show queue")}><ListMusic size={21}/><span>{trUi("Queue")}</span></button>
-          </div>
+          </div>)}
         </section>
-        <section className={`immersive-detail ${mode==='artwork'?'immersive-detail-artwork':''}`}>
+        <section className={`immersive-detail ${mode==='artwork'?'immersive-detail-artwork':''}`}>{webLayout&&(<div className="immersive-bottom-actions">
+            <button onClick={()=>setMode('lyrics')} className={mode==='lyrics'?'selected':''} aria-label={trUi("Show lyrics")}><Mic2 size={21}/><span>{trUi("Lyrics")}</span></button>
+            <button onClick={()=>setMode('artwork')} className={mode==='artwork'?'selected':''} aria-label={trUi("Show artwork")}><Disc3 size={21}/><span>{trUi("Artwork")}</span></button>
+            <button onClick={()=>setMode('queue')} className={mode==='queue'?'selected':''} aria-label={trUi("Show queue")}><ListMusic size={21}/><span>{trUi("Queue")}</span></button>
+          </div>)}
           {mode==='lyrics'?<div className="immersive-lyrics">
             <div className="immersive-detail-label"><Mic2 size={17}/> {trUi("LYRICS")} <span>{trUi(lyrics?.synced?'LIVE SYNC':'SCROLL TO READ')}</span></div>
             {lyricsLoading?<div className="immersive-lyrics-empty">{trUi("Finding lyrics for this song…")}</div>:
@@ -125,7 +129,7 @@ export default function NowPlaying({
                   onClick={()=>onRemove?.(i)}><X size={16}/></button>
               </div>}
             </div>)}</div>
-          </div>:<div className="immersive-art-caption"><Waves size={46}/><h3>{trUi("Every note, your way.")}</h3><p>{trUi("Beautiful music, from your personal collection.")}</p></div>}
+          </div>:<div className="immersive-art-caption">{webLayout?<><div className="playing-context"><span>{trUi("Now playing")}</span><h3>{track.title}</h3><p>{track.artist}</p><button type="button" className="playing-context-link" onClick={onAlbum}><Disc3 size={17}/>{track.album||trUi("Albums")}</button></div>{queue[currentIndex+1]&&<button type="button" className="playing-next" onClick={()=>setMode('queue')}><span>{trUi("Up next")}</span><strong>{queue[currentIndex+1].title}</strong><small>{queue[currentIndex+1].artist}</small><ListMusic size={22}/></button>}</>:<><Waves size={46}/><h3>{trUi("Every note, your way.")}</h3><p>{trUi("Beautiful music, from your personal collection.")}</p></>}</div>}
         </section>
       </div>
     </div>
