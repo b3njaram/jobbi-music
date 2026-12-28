@@ -1289,6 +1289,18 @@ test('web profile picture accepts oversized photo and uploads only compressed JP
   expect(errors).toEqual([]);
 });
 
+test('website shows JobbiSoft branding on login and desktop navigation',async({page,isMobile})=>{
+  await setupMocks(page);
+  await page.goto('/');
+  await expect(page.locator('.login-head .jobbisoft-wordmark strong')).toHaveText('JobbiSoft');
+  await expect(page.locator('.login-head .jobbisoft-mark')).toHaveText('J');
+  await expect(page).toHaveTitle(/JobbiSoft Music/);
+  if(isMobile)expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await login(page,'testlistener');
+  await expect(page.locator('.sidebar .brand .jobbisoft-wordmark strong')).toHaveText('JobbiSoft');
+  if(!isMobile)await expect(page.locator('.sidebar .brand .jobbisoft-mark')).toBeVisible();
+});
+
 test('website appearance preferences persist without altering playback controls',async({page,isMobile})=>{
   test.skip(isMobile,'desktop settings navigation fixture');
   await setupMocks(page);
@@ -1313,6 +1325,7 @@ test('website appearance is not injected into the native Android bridge',async({
   await page.setViewportSize({width:390,height:844});
   await login(page,'testlistener');
   await expect(page.locator('html')).not.toHaveAttribute('data-jobbi-web','true');
+  await expect(page.locator('.web-jobbisoft-brand')).toHaveCount(0);
   await page.getByRole('button',{name:'More options'}).click();
   await page.locator('.mobile-more-sheet').getByRole('button',{name:'Settings'}).click();
   await expect(page.getByText('Streaming quality')).toBeVisible();

@@ -46,6 +46,7 @@ const post = (url,payload) => api(url,{method:'POST',body:JSON.stringify(payload
 // Normal browsers do not get the native offline buttons.
 const isNativeAndroid=()=>typeof window!=='undefined'&&typeof window.JobbiAndroid?.postMessage==='function';
 if(isNativeAndroid())document.documentElement.classList.add('native-android');
+else document.title='JobbiSoft Music — Your music. Beautifully yours.';
 const nativeCommand=(type,extra={})=>{
   if(!isNativeAndroid())return false;
   window.JobbiAndroid.postMessage(JSON.stringify({type,...extra}));
@@ -75,15 +76,19 @@ function Login({onLogin}) {
   const [username,setUsername]=useState(''); const [password,setPassword]=useState(''); const [busy,setBusy]=useState(false); const [error,setError]=useState('');
   async function submit(e){e.preventDefault();setBusy(true);setError('');try{const user=await post('/api/login',{username,password});onLogin(user);}catch(err){setError(err.message);}finally{setBusy(false)}}
   return <div className={isNativeAndroid()?"login-page":"login-page web-login"}><div className="login-orb orb-one"/><div className="login-orb orb-two"/>
-    <header className="login-head"><div className="brand-symbol"><Waves size={21}/></div><strong>jobbi<span>music</span></strong><span className="private-tag">{trUi("YOUR PRIVATE MUSIC SPACE")}</span><LanguageToggle/></header>
+    <header className="login-head">{isNativeAndroid()?<><div className="brand-symbol"><Waves size={21}/></div><strong>jobbi<span>music</span></strong></>:<WebJobbiSoftBrand/>}<span className="private-tag">{trUi("YOUR PRIVATE MUSIC SPACE")}</span><LanguageToggle/></header>
     <main className="login-layout"><div className="login-promo"><div className="eyebrow"><Sparkles size={14}/> {trUi("THE MUSIC EXPERIENCE, REIMAGINED")}</div><h1>{trUi("Your music.")}<br/><em>{trUi("Beautifully")}</em>{trUi(" yours.")}</h1><p>{trUi("Every album, every memory, every favorite song. One gorgeous place to listen.")}</p><div className="login-disc"><div className="disc-center"><Music2 size={30}/></div></div></div>
     <form className="login-card" onSubmit={submit}><div className="login-icon"><Headphones size={25}/></div><h2>{trUi("Welcome back")}</h2><p>{trUi("Sign in using your existing Navidrome account.")}</p><label>{trUi("Username")}<input autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} placeholder={trUi("Your username")} required/></label><label>{trUi("Password")}<input autoComplete="current-password" type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder={trUi("Your password")} required/></label>{error&&<div className="error-note">{trUi(error)}</div>}<button className="primary wide" disabled={busy} type="submit">{busy?<LoaderCircle className="spin" size={18}/>:<Play size={17} fill="currentColor"/>} {trUi("Sign in to Jobbi Music")}</button><small>{trUi("Secure connection to your personal music library.")}</small></form></main>
   </div>;
 }
 const navs=[{id:'home',label:'Listen Now',icon:Home},{id:'search',label:'Discover',icon:Search},{id:'library',label:'Your Library',icon:Library},{id:'social',label:'Community',icon:UsersRound}];
+function WebJobbiSoftBrand() {
+  return <span className="web-jobbisoft-brand"><span className="brand-symbol jobbisoft-mark" aria-hidden="true">J</span><span className="jobbisoft-wordmark"><strong>JobbiSoft</strong><small>Music</small></span></span>;
+}
+
 function Sidebar({page,setPage,user,logout,playlists}) {
   const {trUi}=useLanguage();
-  return <aside className="sidebar"><button className="brand" onClick={()=>setPage({id:'home'})}><span className="brand-symbol"><Waves size={19}/></span><span>jobbi<span className="brand-soft">music</span></span></button>
+  return <aside className="sidebar"><button className="brand" onClick={()=>setPage({id:'home'})}>{isNativeAndroid()?<><span className="brand-symbol"><Waves size={19}/></span><span>jobbi<span className="brand-soft">music</span></span></>:<WebJobbiSoftBrand/>}</button>
     <div className="sidebar-section"><span className="sidebar-heading">{trUi("DISCOVER")}</span>{navs.map(n=><button key={n.id} onClick={()=>setPage({id:n.id})} className={`nav-item ${page.id===n.id?'active':''} ${isNativeAndroid()?'':feishinSidebar.link+' '+feishinSidebar.item+' '+(page.id===n.id?feishinSidebar.active:'')}`}><n.icon size={19} strokeWidth={1.8}/><span>{trUi(n.label)}</span></button>)}</div>
     <div className="sidebar-section library-sidebar"><span className="sidebar-heading">{trUi("YOUR COLLECTION")}</span><button className={`nav-item ${page.id==='favorites'?'active':''}`} onClick={()=>setPage({id:'favorites'})}><Heart size={19} strokeWidth={1.8}/> {trUi("Favorites")}</button><button className="nav-item" onClick={()=>setPage({id:'library'})}><ListMusic size={19} strokeWidth={1.8}/> {trUi("Playlists")}</button><button className={`nav-item ${page.id==='transfer'?'active':''}`} onClick={()=>setPage({id:'transfer'})}><FileUp size={19}/> {trUi("Import music")}</button>{!isNativeAndroid()&&<span className="sidebar-heading playlist-heading">{trUi("Playlists")}</span>}<div className="sidebar-playlists">{(playlists||[]).slice(0,10).map(p=><button key={p.id} className={!isNativeAndroid()&&page.id==='playlist'&&page.idValue===p.id?'selected-playlist':undefined} onClick={()=>setPage({id:'playlist',idValue:p.id})}>{!isNativeAndroid()&&<Art item={p} size="tiny"/>}<span>{p.name}{!isNativeAndroid()&&p.songCount!==undefined&&<small>{p.songCount} {trUi("tracks")}</small>}</span></button>)}</div></div>
     <div className="sidebar-section"><span className="sidebar-heading">{trUi("ACCOUNT")}</span>
@@ -1089,7 +1094,7 @@ function App() {
       .finally(()=>setInvidiousBusy(false));
     await Promise.allSettled([soulseek,alternate]);
   }
-  if(user===undefined)return <div className="loading-page"><div className="brand-symbol"><Waves/></div><span>{trUi("Loading your music...")}</span></div>;
+  if(user===undefined)return <div className="loading-page">{androidApp?<div className="brand-symbol"><Waves/></div>:<WebJobbiSoftBrand/>}<span>{trUi("Loading your music...")}</span></div>;
   if(!user)return <Login onLogin={setUser}/>;
   let main=null;
   const detailSongs=visibleSongs((detail?.song||detail?.entry||[]).map((song,index)=>({...song,_playlistIndex:index})));
