@@ -46,7 +46,7 @@ const post = (url,payload) => api(url,{method:'POST',body:JSON.stringify(payload
 // Normal browsers do not get the native offline buttons.
 const isNativeAndroid=()=>typeof window!=='undefined'&&typeof window.JobbiAndroid?.postMessage==='function';
 if(isNativeAndroid())document.documentElement.classList.add('native-android');
-else document.title='JobbiSoft Music — Your music. Beautifully yours.';
+else document.title='JobbiSoft Music';
 const nativeCommand=(type,extra={})=>{
   if(!isNativeAndroid())return false;
   window.JobbiAndroid.postMessage(JSON.stringify({type,...extra}));

@@ -330,6 +330,7 @@ test('web can download individual playlists, all playlists, and Favorites as ZIP
 test('listener can sign in, browse, search and manage own playlist without admin access',async({page})=>{
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   await setupMocks(page);await login(page,'listener');
+  await expect(page).toHaveTitle('JobbiSoft Music');
   await expect(page.getByRole('button',{name:/Admin console/})).toHaveCount(0);
   await navigate(page,'Discover');
   await page.getByPlaceholder('Songs, artists, albums...').fill('Kino');
