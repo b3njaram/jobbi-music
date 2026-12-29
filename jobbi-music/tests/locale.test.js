@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {ES,translateUi} from '../src/locale.js';
 
 test('every explicit literal UI translation has a Spanish catalog entry',()=>{
-  const components=['main.jsx','NowPlaying.jsx','PlaylistTools.jsx','PlaylistTransfer.jsx','SocialSpace.jsx'];
+  const components=['main.jsx','NowPlaying.jsx','PlaylistTools.jsx','PlaylistTransfer.jsx','SocialSpace.jsx','EqualizerPanel.jsx'];
   for(const component of components){
     const source=readFileSync(new URL('../src/'+component,import.meta.url),'utf8');
     for(const m of source.matchAll(/\btrUi\((['"])([^'"\n]+)\1\)/g)){
