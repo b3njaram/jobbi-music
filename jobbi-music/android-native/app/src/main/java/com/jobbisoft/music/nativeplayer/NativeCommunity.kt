@@ -129,6 +129,7 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
         val pl=openPlaylist!!
         val id=pl.str("id")
         var details by remember(id){mutableStateOf<JSONObject?>(null)}
+        var search by remember(id){mutableStateOf("")}
         LaunchedEffect(id){
             try{details=JobbiApi.getObject("/api/social/playlists/"+Uri.encode(id))}
             catch(e:Exception){issue=e.message ?: "Could not open playlist"}
@@ -149,14 +150,18 @@ fun CommunityScreen(vm:MusicViewModel,player:NativePlayer,onDiscoverMusic:()->Un
                 color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(songs.isNotEmpty()){
                 Button(onClick={player.play(songs)}){Icon(Icons.Rounded.PlayArrow,null);Text("Play all")}
-                songs.forEachIndexed{index,song->
+                OutlinedTextField(search,{search=it},label={Text("Search this playlist")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                val listed=songs.mapIndexed{i,song->i to song}.filter{it.second.matchesCollection(search)}
+                if(listed.isEmpty())Text("No songs match this search.")
+                listed.forEachIndexed{visibleIndex,pair->
+                    val (index,song)=pair
                     ListItem(headlineContent={Text(song.title,maxLines=1)},
                         supportingContent={Text(song.artist)},
                         leadingContent={Cover(song.cover,45.dp)},
                         trailingContent={if(actual.str("kind")=="blend"){val who=details?.optJSONArray("tracks").objects().getOrNull(index)?.str("added_by").orEmpty();if(who.isNotBlank())SocialAvatar(JSONObject().put("username",who).put("has_avatar",true),Modifier.size(30.dp))}},
                         colors=ListItemDefaults.colors(containerColor=
                             if(player.active?.id==song.id)MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
-                        modifier=Modifier.clickable{player.play(songs,index)})
+                        modifier=Modifier.clickable{player.play(listed.map{it.second},visibleIndex)})
                 }
             }else Text("No songs added yet.")
             val owner=details?.optJSONObject("playlist")?.str("owner")

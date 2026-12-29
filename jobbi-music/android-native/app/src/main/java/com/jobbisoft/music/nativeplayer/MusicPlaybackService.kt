@@ -60,6 +60,71 @@ class MusicPlaybackService : MediaLibraryService() {
     }
     private lateinit var carLibrary: AndroidAutoLibrary
     private var playback: ExoPlayer? = null
+    private var equalizer:NativeEqualizer?=null
+    private data class Recovery(val index:Int,val id:String,val target:Long,val resume:Boolean)
+    private var recovery:Recovery?=null
+    private var recoveringEnd=false
+    private fun playbackPrefs()=getSharedPreferences("jobbi-playback-recovery",Context.MODE_PRIVATE)
+    private fun playbackIssue(message:String?){
+        playbackPrefs().edit().apply{if(message==null)remove("issue") else putString("issue",message)}.apply()
+    }
+
+    // Media3 normally advances automatically on EOF. Intercept an abnormally
+    // short item, restore the same queue slot from a fresh original stream,
+    // and only resume after a verified seek. Never go back to zero silently.
+    private fun recoverEarlyEnd(player:ExoPlayer,item:MediaItem,index:Int,position:Long,expected:Long){
+        if(recoveringEnd||recovery!=null||!earlyTrackEnd(position,expected))return
+        if(index !in 0 until player.mediaItemCount)return
+        recoveringEnd=true
+        val nextIndex=player.currentMediaItemIndex
+        val resume=player.playWhenReady
+        progressHandler.post {
+            if(playback!==player||player.currentMediaItemIndex!=nextIndex||
+                index !in 0 until player.mediaItemCount||player.getMediaItemAt(index).mediaId!=item.mediaId){
+                recoveringEnd=false;return@post
+            }
+            player.pause()
+            val uri=item.localConfiguration?.uri
+            val retry=uri!=null&&uri.scheme=="https"&&uri.getQueryParameter("jobbiRecovery")==null
+            if(!retry){
+                if(player.currentMediaItemIndex!=index)
+                    player.seekTo(index,(position-TranscodeSeekOffset.millis(item)).coerceAtLeast(0L))
+                playbackIssue("This recording ended early. Check the original file on the NAS or try another copy.")
+                recoveringEnd=false
+                return@post
+            }
+            val raw=Uri.parse(JobbiApi.streamUrl(item.mediaId,"original")).buildUpon()
+                .appendQueryParameter("jobbiRecovery",SystemClock.elapsedRealtime().toString()).build()
+            val replacement=item.buildUpon().setUri(raw).build()
+            recovery=Recovery(index,item.mediaId,position,resume)
+            playbackIssue(null)
+            player.replaceMediaItem(index,replacement)
+            player.seekTo(index,position)
+            player.prepare()
+            recoveringEnd=false
+            val pending=recovery
+            progressHandler.postDelayed({
+                if(recovery===pending && pending!=null){
+                    recovery=null;player.pause()
+                    playbackIssue("Could not resume this recording at its saved position.")
+                }
+            },20000L)
+        }
+    }
+    private fun confirmRecovery(player:ExoPlayer){
+        val pending=recovery?:return
+        if(player.playbackState!=Player.STATE_READY||recoveringEnd)return
+        if(player.currentMediaItemIndex!=pending.index||player.currentMediaItem?.mediaId!=pending.id){
+            recovery=null;return
+        }
+        recovery=null
+        if(player.duration>pending.target+250L&&kotlin.math.abs(player.currentPosition-pending.target)<=2500L){
+            if(pending.resume)player.play()
+        }else{
+            player.pause()
+            playbackIssue("Original audio could not resume at the saved position. Playback stopped instead of restarting.")
+        }
+    }
     // Account-aware listening history must live with the playback service,
     // not only the activity. Background playback still gets counted.
     private val scrobbleScope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
@@ -116,7 +181,21 @@ class MusicPlaybackService : MediaLibraryService() {
             }
             override fun onEvents(player:Player,events:Player.Events){
                 if(player.duration>0&&player.duration!=androidx.media3.common.C.TIME_UNSET)
-                    activeDurationMs=player.duration
+                    activeDurationMs=maxOf(activeDurationMs,player.duration+TranscodeSeekOffset.millis(player.currentMediaItem))
+                confirmRecovery(this@MusicPlaybackService.playback ?: return)
+            }
+            override fun onAudioSessionIdChanged(audioSessionId:Int){equalizer?.attach(audioSessionId)}
+            override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){
+                if(reason==Player.DISCONTINUITY_REASON_AUTO_TRANSITION){
+                    val old=oldPosition.mediaItem?:return
+                    val expected=maxOf(old.mediaMetadata.durationMs?:0L,
+                        if(old.mediaId==activeSongId)activeDurationMs else 0L)
+                    recoverEarlyEnd(player,old,oldPosition.mediaItemIndex,
+                        oldPosition.positionMs.coerceAtLeast(0L)+TranscodeSeekOffset.millis(old),expected)
+                }else if(reason==Player.DISCONTINUITY_REASON_SEEK && !recoveringEnd && recovery!=null &&
+                    newPosition.mediaItemIndex!=recovery?.index){
+                    recovery=null
+                }
             }
             override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
                 sampleClock()
@@ -137,11 +216,23 @@ class MusicPlaybackService : MediaLibraryService() {
             }
             override fun onPlaybackStateChanged(playbackState:Int){
                 sampleClock()
-                if(playbackState==Player.STATE_ENDED)recordIfQualified()
+                if(playbackState==Player.STATE_ENDED){
+                    recordIfQualified()
+                    val item=player.currentMediaItem ?: return
+                    recoverEarlyEnd(player,item,player.currentMediaItemIndex,
+                        player.currentPosition.coerceAtLeast(0L)+TranscodeSeekOffset.millis(item),
+                        maxOf(activeDurationMs,item.mediaMetadata.durationMs?:0L))
+                }
+                if(playbackState==Player.STATE_READY)confirmRecovery(player)
             }
             override fun onPlayerError(error:androidx.media3.common.PlaybackException){
                 sampleClock()
                 failed=true
+                if(recovery!=null){recovery=null;playbackIssue("The original audio stream could not be resumed.");return}
+                val item=player.currentMediaItem?:return
+                recoverEarlyEnd(player,item,player.currentMediaItemIndex,
+                    player.currentPosition.coerceAtLeast(0L)+TranscodeSeekOffset.millis(item),
+                    maxOf(activeDurationMs,item.mediaMetadata.durationMs?:0L))
             }
         })
     }
@@ -229,6 +320,7 @@ class MusicPlaybackService : MediaLibraryService() {
             .setMediaSourceFactory(mediaSource)
             .build()
         playback=player
+        equalizer=NativeEqualizer(this,player).also{it.attach(player.audioSessionId)}
         player.setHandleAudioBecomingNoisy(true)
         player.setAudioAttributes(AudioAttributes.DEFAULT, true)
         player.repeatMode = Player.REPEAT_MODE_OFF
@@ -256,6 +348,8 @@ class MusicPlaybackService : MediaLibraryService() {
         favoriteJob?.cancel()
         artworkScope.cancel()
         scrobbleScope.cancel()
+        equalizer?.release();equalizer=null
+        recovery=null
         session?.run { player.release(); release() }
         session = null
         playback = null
@@ -356,8 +450,11 @@ class NativePlayer(private val context: Context) {
         // The explicit upcoming-order shuffle is separate from Media3's
         // random traversal, so Play Next always remains the next song.
         repeatMode=player.repeatMode
-        duration = if (player.duration > 0 && player.duration != androidx.media3.common.C.TIME_UNSET)
-            player.duration else (song?.duration ?: 0L) * 1000L
+        val catalog=maxOf(song?.duration?.times(1000L)?:0L,
+            player.currentMediaItem?.mediaMetadata?.durationMs?:0L)
+        duration=maxOf(catalog,if(player.duration>0&&player.duration!=androidx.media3.common.C.TIME_UNSET)player.duration else 0L)
+        context.getSharedPreferences("jobbi-playback-recovery",Context.MODE_PRIVATE)
+            .getString("issue",null)?.let{error=it}
         position = player.currentPosition.coerceAtLeast(0)
         // Restarting the current song also counts as a previous action when
         // the stream is seekable, even at the first track of a playlist.
@@ -402,6 +499,7 @@ class NativePlayer(private val context: Context) {
         if (c == null) { pending = ordered to chosen; connect(); return }
         val items = ordered.map(::mediaItem)
         error = ""
+        context.getSharedPreferences("jobbi-playback-recovery",Context.MODE_PRIVATE).edit().remove("issue").apply()
         c.setMediaItems(items,chosen,0)
         c.prepare()
         c.play()

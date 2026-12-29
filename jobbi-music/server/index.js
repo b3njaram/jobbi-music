@@ -435,7 +435,8 @@ async function binaryProxy(req,res,name){
   }
   const url=subsonicUrl(req.user,name,{id:req.params.id,
     ...(name==='stream'?{...streamSettings,...streamOffset}:{})});
-  const headers={};if(req.headers.range)headers.Range=req.headers.range;
+  const headers={'Accept-Encoding':'identity'};if(req.headers.range)headers.Range=req.headers.range;
+  if(req.headers['if-range'])headers['If-Range']=req.headers['if-range'];
   // A fixed 120-second abort would truncate longer songs. Limit only the initial connection.
   const controller = new AbortController();
   res.on('close', () => controller.abort());

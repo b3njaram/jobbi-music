@@ -882,3 +882,13 @@ html,body,#root{width:100%;max-width:100%;min-width:0;overflow-x:clip}
 }
 @media(max-width:720px){[data-jobbi-web] .quality-control{display:none}}
 @media(prefers-reduced-motion:reduce){[data-jobbi-web] .app-shell *{scroll-behavior:auto}}
+
+/* Compact device-local playback controls, aligned with the existing Settings cards. */
+.equalizer-panel .settings-row h2{margin:0}
+.eq-enable{display:flex;align-items:center;gap:.65rem}
+.eq-bands{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:20px 0}
+.eq-band{display:flex;flex-direction:column;align-items:center;gap:10px;font-size:.8rem;text-align:center}
+.eq-band input{writing-mode:vertical-lr;direction:rtl;width:24px;height:126px;accent-color:var(--accent)}
+.eq-band output{font-variant-numeric:tabular-nums}
+.collection-song-search{display:flex;align-items:center;gap:8px;margin:12px 0;width:min(100%,360px)}
+.collection-song-search input{width:100%;min-width:0;color:inherit;background:var(--surface,transparent);border:1px solid var(--border,rgba(127,127,127,.35));border-radius:10px;padding:10px 12px;font:inherit}

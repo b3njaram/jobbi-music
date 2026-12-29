@@ -17,6 +17,9 @@ import feishinCard from './vendor/feishin/item-card.module.css';
 import feishinPlayer from './vendor/feishin/playerbar.module.css';
 import './vendor/feishin/feishin-adapter.css';
 import WebAppearance from './WebAppearance.jsx';
+import EqualizerPanel from './EqualizerPanel.jsx';
+import {createEQGraph,readEQ,normalizeEQ,EQ_KEY} from './equalizer.js';
+import {matchesCollectionSong} from './collection-search.js';
 import {readWebAppearance,saveWebAppearance,applyWebAppearance} from './web-appearance.js';
 import {reviewDeletions,executeDeletions,pruneQueue,shuffleSongs} from './library-actions.js';
 import {prepareImageUpload} from './image-upload.js';
@@ -411,7 +414,29 @@ function App() {
   const [queueReadyFor,setQueueReadyFor]=useState('');
   const [sleepMinutes,setSleepMinutes]=useState(0);
   const [sleepUntil,setSleepUntil]=useState(0);
-  const audio=useRef(null);
+  const audio=useRef(null),eqGraph=useRef(null);
+  const [equalizer,setEqualizer]=useState(()=>{try{return readEQ(globalThis.localStorage)}catch{return normalizeEQ(null)}});
+  const eqState=useRef(equalizer);
+  const [eqError,setEqError]=useState('');
+  const applyEqualizer=(element,value)=>{
+    if(!element)return;
+    try{
+      if(eqGraph.current?.element!==element){
+        if(!value.enabled)return;
+        if(eqGraph.current)void eqGraph.current.close().catch(()=>{});
+        eqGraph.current=createEQGraph(element);
+      }
+      const graph=eqGraph.current;
+      graph.apply(value);
+      if(graph.context.state!=='running')void graph.resume().catch(()=>setEqError('Tap Play to activate the equalizer.'));
+      setEqError('');
+    }catch(e){setEqError(e.message||'Equalizer unavailable in this browser.');}
+  };
+  const changeEqualizer=value=>{
+    const next=normalizeEQ(value);eqState.current=next;setEqualizer(next);
+    try{localStorage.setItem(EQ_KEY,JSON.stringify(next))}catch{}
+    applyEqualizer(audio.current,next);
+  };
   const [playlistQuery,setPlaylistQuery]=useState(''),[coverVersion,setCoverVersion]=useState(0);
   const [bulkTask,setBulkTask]=useState(null);
   const [songRemoval,setSongRemoval]=useState(null),[removalBusy,setRemovalBusy]=useState(false);
@@ -515,6 +540,7 @@ function App() {
       else localStorage.removeItem('jobbi-weather-city')}catch{}
     setWeatherCity(city);
   };
+  useEffect(()=>{setPlaylistQuery('')},[page.id,page.idValue]);
   useEffect(()=>{if(page.id==='album'||page.id==='playlist'||page.id==='artist'){setDetail(null);const type=page.id==='album'?'albums':page.id==='playlist'?'playlists':'artists';api(`/api/${type}/${encodeURIComponent(page.idValue)}`).then(setDetail).catch(err=>setError(err.message));}},[page.id,page.idValue]);
   useEffect(()=>{if(page.id!=='search'||searchTab!=='library'||!q.trim()){setResults(null);return;}const timer=setTimeout(()=>api(`/api/search?q=${encodeURIComponent(q)}`).then(setResults).catch(err=>setError(err.message)),260);return()=>clearTimeout(timer);},[q,page.id,searchTab]);
   useEffect(()=>{
@@ -542,6 +568,7 @@ function App() {
   useEffect(()=>{if(!audio.current)return;audio.current.volume=volume;},[volume,user]);
   const startAudio=(element,state)=>{
     if(state.task||state.blocked||!state.wantsPlay)return;
+    applyEqualizer(element,eqState.current);
     const attempt=state.playAttempt=(state.playAttempt||0)+1;
     element.play().then(()=>{
       if(playback.current===state&&state.playAttempt===attempt&&state.wantsPlay&&!state.task){setPlaying(true);setError('');}
@@ -770,7 +797,7 @@ function App() {
   const handleAudioEnded=e=>{
     const player=e.currentTarget,state=playback.current;
     if(!currentTrack||state.id!==currentTrack.id||state.task||state.blocked||!player.ended)return;
-    const expected=expectedEnd(currentTrack.duration,player.duration);
+    const expected=expectedEnd(currentTrack.duration,expectedEnd(state.expected,player.duration));
     if(endedTooEarly(Math.max(state.position,player.currentTime),expected)){
       recoverInterrupted(player);return;
     }
@@ -793,6 +820,7 @@ function App() {
     await post('/api/logout',{}).catch(()=>{});
     pauseAudio();newPlayback(null,null,false);activeAudioTrack.current=null;
     if(user?.username){try{localStorage.removeItem('jobbi-play-queue-v1:'+user.username.toLowerCase())}catch{}}
+    if(eqGraph.current){void eqGraph.current.close().catch(()=>{});eqGraph.current=null;}
     changeSleepTimer(0);setCurrentIndex(-1);setQueue([]);setQueueReadyFor('');setDeletedSongIds(new Set());setSongRemoval(null);setDeletionNotice('');setUser(null);
   };
 
@@ -1100,10 +1128,7 @@ function App() {
   const detailSongs=visibleSongs((detail?.song||detail?.entry||[]).map((song,index)=>({...song,_playlistIndex:index})));
   const searchSongs=visibleSongs(results?.song);
   const shelfSongs=visibleSongs(recommendations?.[page.shelfKey]);
-  const filteredDetailSongs=page.id==='playlist'&&playlistQuery.trim()
-    ?detailSongs.filter(song=>(song.title||song.name||'').toLocaleLowerCase().includes(playlistQuery.trim().toLocaleLowerCase())||
-        (song.artist||'').toLocaleLowerCase().includes(playlistQuery.trim().toLocaleLowerCase()))
-    :detailSongs;
+  const filteredDetailSongs=page.id==='playlist'?detailSongs.filter(song=>matchesCollectionSong(song,playlistQuery)):detailSongs;
   if(page.id==='home')main=<>
     {!androidApp?<><div className="feishin-page-header"><h1>{trUi("Listen Now")}</h1></div><section className="listening-feature web-feature" aria-label={trUi("Listen Now")}>
       <button className="feature-cover" disabled={!currentTrack&&!albums[0]} onClick={()=>currentTrack?openAlbumSong(currentTrack):albums[0]&&openAlbum(albums[0])} aria-label={currentTrack?.album||albums[0]?.name||trUi("Your library")}><Art item={currentTrack||albums[0]} size="big"/></button>
@@ -1237,7 +1262,7 @@ function App() {
     </div>)}</div>
   </section>}</>;
   if(page.id==='social')main=<SocialSpace api={api} user={user} currentTrack={currentTrack} deletedSongIds={deletedSongIds} playTracks={playTracks} onSave={androidApp?saveOffline:undefined} nativePlaylists={home?.playlists||[]} initialPlaylistId={page.idValue} onDeleteRecording={song=>bulkAction('delete-recording',[song])} onProfileUpdate={updateSocialProfile} onDiscoverMusic={()=>{setSearchTab('soulseek');setPage({id:'search'})}}/>;
-  if(page.id==='settings')main=<section className="admin-page"><div className="page-title"><div className="eyebrow">{trUi("MY ACCOUNT")}</div><h1>{trUi("Settings")}<span className="spark-dot">.</span></h1><p>{trUi("Your personal listening preferences.")}</p></div>{!androidApp&&<WebAppearance appearance={webAppearance} onChange={setWebAppearance}/>}<div className="admin-card"><h2>{trUi('Signed in as')} {user.username}</h2><p>{trUi('Role:')} {trUi(user.admin?"Administrator":"Listener")}. Your playlists, favorites and playback history are managed by Navidrome.</p><div className="settings-row"><label htmlFor="personal-quality">{trUi("Streaming quality")}</label><select id="personal-quality" value={quality} onChange={e=>changeQuality(e.target.value)}><option value="original">{trUi("Original / lossless where supported")}</option><option value="balanced">{trUi("High quality · 320 kbps")}</option><option value="saver">{trUi("Data saver · 128 kbps")}</option></select></div><div className="settings-row"><label htmlFor="personal-sleep-timer">{trUi("Sleep timer")}</label><select id="personal-sleep-timer" aria-label={trUi("Sleep timer")} value={sleepMinutes} onChange={e=>changeSleepTimer(e.target.value)}>
+  if(page.id==='settings')main=<section className="admin-page"><div className="page-title"><div className="eyebrow">{trUi("MY ACCOUNT")}</div><h1>{trUi("Settings")}<span className="spark-dot">.</span></h1><p>{trUi("Your personal listening preferences.")}</p></div>{!androidApp&&<WebAppearance appearance={webAppearance} onChange={setWebAppearance}/>}<EqualizerPanel value={equalizer} onChange={changeEqualizer} error={eqError}/><div className="admin-card"><h2>{trUi('Signed in as')} {user.username}</h2><p>{trUi('Role:')} {trUi(user.admin?"Administrator":"Listener")}. Your playlists, favorites and playback history are managed by Navidrome.</p><div className="settings-row"><label htmlFor="personal-quality">{trUi("Streaming quality")}</label><select id="personal-quality" value={quality} onChange={e=>changeQuality(e.target.value)}><option value="original">{trUi("Original / lossless where supported")}</option><option value="balanced">{trUi("High quality · 320 kbps")}</option><option value="saver">{trUi("Data saver · 128 kbps")}</option></select></div><div className="settings-row"><label htmlFor="personal-sleep-timer">{trUi("Sleep timer")}</label><select id="personal-sleep-timer" aria-label={trUi("Sleep timer")} value={sleepMinutes} onChange={e=>changeSleepTimer(e.target.value)}>
     <option value={0}>{trUi("Off")}</option><option value={15}>{trUi("15 minutes")}</option><option value={30}>{trUi("30 minutes")}</option><option value={45}>{trUi("45 minutes")}</option><option value={60}>{trUi("1 hour")}</option>
   </select><p className="settings-help">{trUi("Pauses music automatically. The browser tab must stay open.")}</p></div><button className="ghost-button" onClick={logout}>{trUi("Sign out")}</button></div></section>;
   if(page.id==='admin'&&user.admin)main=<section className="admin-page"><div className="page-title"><div className="eyebrow">{trUi("PRIVATE SERVER OPERATIONS")}</div><h1>{trUi("Admin console")}<span className="spark-dot">.</span></h1><p>{trUi("Manage your music service, storage and access.")}</p></div>
@@ -1286,7 +1311,7 @@ function App() {
   if(page.id==='favorites')main=<><div className="page-title"><div className="eyebrow">{trUi("SAVED FOR LATER")}</div><h1>{trUi("Favorites")}<span className="spark-dot">.</span></h1><p>{trUi("Only the good stuff.")}</p><button type="button" className="ghost-button" onClick={()=>downloadCollection('favorites','','Favorites')}><ArrowDownToLine size={16}/> {trUi("Download all Favorite songs")}</button></div><AlbumRow items={(home?.recent||[]).filter(x=>starred.has(x.id))} title={trUi("Loved albums")} onClick={openAlbum}/><Favorites deletedSongIds={deletedSongIds} starred={starred} currentTrack={currentTrack} playTracks={playTracks} onQueueNext={playNext} onQueueLast={addToQueue} favorite={favorite} openAlbum={openAlbum} onAdd={openPlaylistPicker} onSave={androidApp?saveOffline:undefined} onArtist={openArtistSong} onAlbum={openAlbumSong} onBulkAction={bulkAction} onDeleteRecording={song=>bulkAction('delete-recording',[song])}/></>;
   if(['album','artist','playlist'].includes(page.id))main=detail?<><button className="back-link" onClick={()=>setPage({id:'library'})}><ArrowLeft size={18}/> {trUi("Back to library")}</button><div className="detail-hero"><div className="detail-artwork">{page.id==='playlist'&&detailSongs.length?<PlaylistMosaic songs={detailSongs}/>:<Art item={page.id==='artist'?{...detail,coverArt:detail.coverArt||page.artistArtwork}:detail} size="big" round={page.id==='artist'}/>}{['album','playlist'].includes(page.id)&&<img key={page.idValue+'-'+coverVersion} className="custom-cover-art" src={'/api/artwork/'+page.id+'/'+encodeURIComponent(page.idValue)+'?v='+coverVersion} alt="Your uploaded cover" onError={e=>{e.currentTarget.style.display='none'}} onLoad={e=>{e.currentTarget.style.display='block'}}/>}</div><div className="detail-info"><span className="eyebrow">{page.id.toUpperCase()}</span><h1>{detail.name||detail.title||'Untitled'}</h1><p>{page.id==='artist'?`${detail.albumCount||0} albums`:(detail.artist||'Your collection')} · {detail.songCount||detail.song?.length||detail.entry?.length||0} {trUi("tracks")}</p><button className="primary" onClick={()=>{const tracks=detailSongs;if(tracks.length)playTracks(tracks);else if(detail.album?.length)openAlbum(detail.album[0])}}><Play size={18} fill="currentColor"/> Play {page.id==='artist'?'music':'album'}</button>{detailSongs.length>0&&<button className="ghost-button detail-shuffle" onClick={()=>playTracks(shuffleSongs(detailSongs))}><Shuffle size={17}/> {trUi('Shuffle')}</button>}{page.id==='playlist'&&<div className="playlist-edit">
   <button type="button" className="ghost-button" onClick={()=>downloadCollection('playlist',page.idValue,detail.name||'playlist')}>
-    <ArrowDownToLine size={16}/>{trUi("Download playlist")}</button><button className="ghost-button" onClick={()=>renamePlaylist(page.idValue)}>{trUi("Rename")}</button><button className="ghost-button" onClick={()=>deletePlaylist(page.idValue)}>{trUi("Delete playlist")}</button></div>}</div></div>{['album','playlist'].includes(page.id)&&<PlaylistTools detail={detail} playlistId={page.idValue} isPlaylist={page.id==='playlist'} api={api} onUpdate={updated=>setDetail(old=>({...old,...updated,entry:updated?.entry??old?.entry}))} onSocial={id=>setPage({id:'social',idValue:id})} onFavoriteAll={favoriteAllPlaylist} onArtwork={uploadCover} onError={setError} search={playlistQuery} onSearch={setPlaylistQuery} viewer={user?.username}/>}{detail.album?.length?<AlbumRow items={detail.album} title={trUi("Albums")} onClick={openAlbum}/>:null}{detailSongs.length>0?<section className="shelf"><div className="shelf-title"><h2>{trUi("Tracks")}</h2></div><SongList songs={filteredDetailSongs} onPlay={playTracks} onQueueNext={playNext} onQueueLast={addToQueue} currentTrack={currentTrack} starred={starred} onFavorite={favorite} onAdd={openPlaylistPicker} onSave={androidApp?saveOffline:undefined} onArtist={openArtistSong} onAlbum={openAlbumSong} onRemove={page.id==='playlist'?(_i,song)=>removeFromPlaylist(page.idValue,song._playlistIndex,song.id):undefined}
+    <ArrowDownToLine size={16}/>{trUi("Download playlist")}</button><button className="ghost-button" onClick={()=>renamePlaylist(page.idValue)}>{trUi("Rename")}</button><button className="ghost-button" onClick={()=>deletePlaylist(page.idValue)}>{trUi("Delete playlist")}</button></div>}</div></div>{['album','playlist'].includes(page.id)&&<PlaylistTools detail={detail} playlistId={page.idValue} isPlaylist={page.id==='playlist'} api={api} onUpdate={updated=>setDetail(old=>({...old,...updated,entry:updated?.entry??old?.entry}))} onSocial={id=>setPage({id:'social',idValue:id})} onFavoriteAll={favoriteAllPlaylist} onArtwork={uploadCover} onError={setError} search={playlistQuery} onSearch={setPlaylistQuery} viewer={user?.username}/>}{detail.album?.length?<AlbumRow items={detail.album} title={trUi("Albums")} onClick={openAlbum}/>:null}{detailSongs.length>0?<section className="shelf"><div className="shelf-title"><h2>{trUi("Tracks")}</h2></div>{!filteredDetailSongs.length&&<p className="empty-state">{trUi("No songs match this search.")}</p>}<SongList key={page.idValue+":"+playlistQuery} songs={filteredDetailSongs} onPlay={playTracks} onQueueNext={playNext} onQueueLast={addToQueue} currentTrack={currentTrack} starred={starred} onFavorite={favorite} onAdd={openPlaylistPicker} onSave={androidApp?saveOffline:undefined} onArtist={openArtistSong} onAlbum={openAlbumSong} onRemove={page.id==='playlist'?(_i,song)=>removeFromPlaylist(page.idValue,song._playlistIndex,song.id):undefined}
   selectionKey={page.id+':'+page.idValue} onBulkAction={bulkAction} onDeleteRecording={song=>bulkAction('delete-recording',[song])}/></section>:null}</>:<div className="loading-block"><LoaderCircle className="spin"/> {trUi("Loading music…")}</div>;
   return <div className={'app-shell '+(!androidApp?'web-listening-workspace ':'')+'page-'+page.id+' '+(playing?'music-is-playing':'music-is-paused')} style={!androidApp&&coverUrl((['album','artist','playlist'].includes(page.id)&&detail)||currentTrack||albums[0])?{'--album-backdrop':'url("'+coverUrl((['album','artist','playlist'].includes(page.id)&&detail)||currentTrack||albums[0])+'")'}:undefined}><Sidebar page={page} setPage={setPage} user={user} logout={logout} playlists={home?.playlists}/><div className="main-column"><header className="topbar"><div className="topbar-left"><button className="icon-button" onClick={()=>setPage({id:'home'})} title={trUi("Home")}><Home size={18}/></button><button type="button" className="topbar-search" title={trUi('Search')} aria-label={trUi('Search')} onClick={openSearch}><Search size={20}/></button></div><div className="topbar-right"><LanguageToggle/><span className="server-dot"/> <span className="connected">{trUi("Your private library")}</span>{androidApp&&<button className="native-offline-link" title={trUi("Open downloaded music")} onClick={()=>nativeCommand("openOffline")}><ArrowDownToLine size={15}/> {trUi("Offline")}</button>}<label className="quality-control" title={trUi("Playback quality")}><SlidersHorizontal size={14}/><select aria-label={trUi("Playback quality")} value={quality} onChange={e=>changeQuality(e.target.value)}><option value="original">{trUi("Original · Lossless")}</option><option value="balanced">{trUi("High · 320 kbps")}</option><option value="saver">{trUi("Data Saver · 128 kbps")}</option></select></label><button className="header-avatar" title={trUi("Open community profile")} onClick={()=>setPage({id:'social'})}>{socialSelf?.has_avatar?<img className="header-profile-photo" src={`/api/social/profiles/${encodeURIComponent(user.username.toLowerCase())}/avatar?v=${socialAvatarVersion}`} alt={trUi("My profile")}/>:user.username.slice(0,1).toUpperCase()}</button></div></header><main className="content">{error&&<div className="inline-error"><span>{trUi(error)}</span><button onClick={()=>setError('')}><X size={17}/></button></div>}
     {deletionNotice&&<div className="import-notice" role="status"><Check size={17}/><span>{trUi(deletionNotice)}</span>
@@ -1308,8 +1333,8 @@ function App() {
       onPlay={e=>{if(!playback.current.task&&!playback.current.blocked){setPlaying(true);trackListen(e.currentTarget);}}}
       onPause={e=>{if(!playback.current.task){setPlaying(false);trackListen(e.currentTarget);}}}
       onSeeking={e=>trackListen(e.currentTarget)}
-      onLoadedMetadata={e=>setLength(preferredDuration(currentTrack?.duration,e.currentTarget.duration))}
-      onDurationChange={e=>setLength(preferredDuration(currentTrack?.duration,e.currentTarget.duration))}
+      onLoadedMetadata={e=>{const decoded=e.currentTarget.duration;if(e.currentTarget.readyState>=1&&Number.isFinite(decoded)&&e.currentTarget.currentSrc===new URL(e.currentTarget.getAttribute("src")||"",location.href).href)playback.current.expected=Math.max(playback.current.expected||0,decoded);setLength(expectedEnd(currentTrack?.duration,playback.current.expected))}}
+      onDurationChange={e=>{const decoded=e.currentTarget.duration;if(e.currentTarget.readyState>=1&&Number.isFinite(decoded)&&e.currentTarget.currentSrc===new URL(e.currentTarget.getAttribute("src")||"",location.href).href)playback.current.expected=Math.max(playback.current.expected||0,decoded);setLength(expectedEnd(currentTrack?.duration,playback.current.expected))}}
       onEnded={e=>{trackListen(e.currentTarget);handleAudioEnded(e)}}
       onError={e=>{if(e.currentTarget.error)recoverInterrupted(e.currentTarget);}}/>
     <div className={`player ${currentTrack?'player-active':''} ${playing?'player-playing':'player-paused'} ${androidApp?'':feishinPlayer['controls-grid']}`}><div className="player-song"><button className="player-open" aria-label={currentTrack?'Open now playing for '+currentTrack.title:'Nothing playing'} onClick={()=>openNowPlaying()} disabled={!currentTrack}><Art item={currentTrack} size="small"/>{currentTrack&&<span className="jobbi-mini-viz" aria-hidden="true"><i/><i/><i/><i/></span>}<div className="player-song-text"><strong>{currentTrack?.title||'Nothing playing yet'}</strong><span>{currentTrack?.artist||'Your soundtrack starts here'}</span></div></button>{currentTrack&&androidApp&&<button className="icon-button" title={trUi("Download this song to Android")} onClick={()=>saveOffline(currentTrack)}><ArrowDownToLine size={18}/></button>}{currentTrack&&<button className="icon-button queue-mobile-open" aria-label={trUi("Open queue")} title={trUi("Up Next")} onClick={()=>setPanel('queue')}><ListMusic size={18}/></button>}{currentTrack&&<button className={`icon-button ${starred.has(currentTrack.id)?'hearted':''}`} onClick={()=>favorite(currentTrack).catch(()=>{})} aria-label={trUi("Favorite current song")} aria-pressed={starred.has(currentTrack.id)} title={trUi("Favorite")}><Heart size={18} fill={starred.has(currentTrack.id)?'currentColor':'none'}/></button>}</div>
@@ -1416,7 +1441,9 @@ function RecommendationShelf({title,subtitle,songs,onPlay,onOpen,currentTrack,sh
 function Favorites({deletedSongIds,currentTrack,playTracks,onQueueNext,onQueueLast,favorite,openAlbum,starred,onAdd,onSave,onArtist,onAlbum,onBulkAction,onDeleteRecording}){
   const {trUi}=useLanguage();
   const [data,setData]=useState(null);const[err,setErr]=useState('');useEffect(()=>{api('/api/starred').then(setData).catch(e=>setErr(e.message))},[starred]);
-  const songs=(data?.song||[]).filter(song=>!deletedSongIds.has(song.id));
+  const [query,setQuery]=useState('');
+  const allSongs=(data?.song||[]).filter(song=>!deletedSongIds.has(song.id));
+  const songs=allSongs.filter(song=>matchesCollectionSong(song,query));
   return <>{err&&<p>{err}</p>}<AlbumRow items={data?.album||[]} title={trUi("Favorite albums")} onClick={openAlbum}/><section className="shelf"><div className="shelf-title"><h2>{trUi("Favorite songs")}</h2>
       <button type="button" className="primary" disabled={!songs.length}
         onClick={()=>{
@@ -1426,7 +1453,7 @@ function Favorites({deletedSongIds,currentTrack,playTracks,onQueueNext,onQueueLa
             [shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];
           }
           playTracks(shuffled,0);
-        }}><Shuffle size={16}/> {trUi("Shuffle Favorites")}</button></div>{songs.length?<SongList songs={songs} currentTrack={currentTrack} onPlay={playTracks} onQueueNext={onQueueNext} onQueueLast={onQueueLast} onFavorite={favorite} starred={starred} onAdd={onAdd} onSave={onSave} onArtist={onArtist} onAlbum={onAlbum} selectionKey="favorites" onBulkAction={onBulkAction} onDeleteRecording={onDeleteRecording}/>:<div className="empty-state"><Heart size={28}/><p>{trUi("Tap a heart on any song to save it here.")}</p></div>}</section></>;
+        }}><Shuffle size={16}/> {trUi("Shuffle Favorites")}</button></div><label className="collection-song-search"><Search size={18}/><input aria-label={trUi("Search Favorite songs")} placeholder={trUi("Search Favorite songs")} value={query} onChange={e=>setQuery(e.target.value)}/></label>{songs.length?<SongList key={query} songs={songs} currentTrack={currentTrack} onPlay={playTracks} onQueueNext={onQueueNext} onQueueLast={onQueueLast} onFavorite={favorite} starred={starred} onAdd={onAdd} onSave={onSave} onArtist={onArtist} onAlbum={onAlbum} selectionKey="favorites" onBulkAction={onBulkAction} onDeleteRecording={onDeleteRecording}/>:<div className="empty-state"><Heart size={28}/><p>{trUi(query.trim()?"No songs match this search.":"Tap a heart on any song to save it here.")}</p></div>}</section></>;
 }
 createRoot(document.getElementById('root')).render(<LanguageProvider><App/></LanguageProvider>);
 

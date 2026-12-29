@@ -1,5 +1,7 @@
 package com.jobbisoft.music.nativeplayer
 
+import kotlin.math.roundToInt
+
 import android.net.Uri
 import android.content.Context
 import android.media.AudioManager
@@ -1295,6 +1297,8 @@ private fun SongsScreen(songs:List<Song>,vm:MusicViewModel,player:NativePlayer,
                         onQuarantine:(List<Song>)->Unit={}) {
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var query by remember {mutableStateOf("")}
+    val listed=songs.filter{it.matchesCollection(query)}
     if(songs.isEmpty()){
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
             Text(emptyText,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1302,11 +1306,16 @@ private fun SongsScreen(songs:List<Song>,vm:MusicViewModel,player:NativePlayer,
         return
     }
     Column {
+        if(isFavorites)CompactMusicSearchField(value=query,
+            onValueChange={query=it;selected=emptySet();selecting=false},
+            placeholder="Search Favorite songs",
+            modifier=Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp))
+        if(listed.isEmpty())Text("No songs match this search.",modifier=Modifier.padding(16.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
             .padding(horizontal=14.dp,vertical=5.dp),
             horizontalArrangement=Arrangement.spacedBy(9.dp)) {
             if(isFavorites){
-                FilledTonalButton(onClick={player.play(songs.shuffled())}){
+                FilledTonalButton(onClick={player.play(listed.shuffled())}){
                     Icon(Icons.Rounded.Shuffle,null);Spacer(Modifier.width(6.dp));Text("Shuffle")}
                 OutlinedButton(onClick=onDownloadFavorites){
                     Icon(Icons.Rounded.Download,null);Spacer(Modifier.width(6.dp));Text("Download all")}
@@ -1315,18 +1324,18 @@ private fun SongsScreen(songs:List<Song>,vm:MusicViewModel,player:NativePlayer,
                 Text(if(selecting)"Done" else "Select songs")
             }
         }
-        if(selecting)SelectionActions(selected.size,songs.size,
-            onAll={selected=songs.indices.toSet()},onClear={selected=emptySet()},
-            onFavorite={vm.favoriteSelected(selected.sorted().map(songs::get),true)},
-            onPlaylist={onBulkPlaylist(selected.sorted().map(songs::get));selected=emptySet();selecting=false},
-            onRemove=if(isFavorites){{vm.favoriteSelected(selected.sorted().map(songs::get),false);
+        if(selecting)SelectionActions(selected.size,listed.size,
+            onAll={selected=listed.indices.toSet()},onClear={selected=emptySet()},
+            onFavorite={vm.favoriteSelected(selected.sorted().map(listed::get),true)},
+            onPlaylist={onBulkPlaylist(selected.sorted().map(listed::get));selected=emptySet();selecting=false},
+            onRemove=if(isFavorites){{vm.favoriteSelected(selected.sorted().map(listed::get),false);
                 selected=emptySet();selecting=false}}else null,
-            onQuarantine={onQuarantine(selected.sorted().map(songs::get))})
+            onQuarantine={onQuarantine(selected.sorted().map(listed::get))})
         LazyColumn(contentPadding=PaddingValues(vertical=10.dp)) {
-            itemsIndexed(songs,key={i,s->"$i:${s.id}"}){index,song->
+            itemsIndexed(listed,key={i,s->"$i:${s.id}"}){index,song->
                 SongRow(song,index,song.id in vm.favoriteIds,
                     playing=player.active?.id==song.id,
-                    play={player.play(songs,index)},favorite={vm.toggleFavorite(song)},
+                    play={player.play(listed,index)},favorite={vm.toggleFavorite(song)},
                     playNext={player.playNext(song)},addQueue={player.addToQueue(song)},
                     downloadOffline={vm.downloadSong(song)},
                     offlineSaved=vm.downloadedSongs.any{it.id==song.id},
@@ -2048,7 +2057,7 @@ private fun DetailScreen(vm:MusicViewModel,player:NativePlayer,onSongAdd:(Song)-
     var selected by remember(detail.id) { mutableStateOf<Set<Int>>(emptySet()) }
     val listed=remember(detail.songs,filter){
         detail.songs.mapIndexed {i,s->i to s}.filter { (_,s)->
-            filter.isBlank()||s.title.contains(filter,true)||s.artist.contains(filter,true)
+            s.matchesCollection(filter)
         }
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {uri->
@@ -2157,12 +2166,13 @@ private fun DetailScreen(vm:MusicViewModel,player:NativePlayer,onSongAdd:(Song)-
                         Spacer(Modifier.width(7.dp))
                         Text("Heart all songs")
                     }
-                    OutlinedTextField(filter,{filter=it},label={Text("Find a song in playlist")},
+                    OutlinedTextField(filter,{filter=it;selected=emptySet();selecting=false},label={Text("Find a song in playlist")},
                         leadingIcon={Icon(Icons.Rounded.Search,null)},singleLine=true,
                         modifier=Modifier.fillMaxWidth())
                 }
             }
         }
+        if(listed.isEmpty()&&filter.isNotBlank())item{Text("No songs match this search.",modifier=Modifier.padding(16.dp))}
         if(selecting)item {
             val chosen=selected.sorted().mapNotNull { position->detail.songs.getOrNull(position) }
             SelectionActions(selected.size,listed.size,
@@ -2731,6 +2741,7 @@ private fun AccountLinkRow(title:String,icon:ImageVector,tint:Color=JobbiSky,
 @Composable
 private fun MoreScreen(vm:MusicViewModel,player:NativePlayer) {
     var qualityPicker by remember { mutableStateOf(false) }
+    var equalizerOpen by remember { mutableStateOf(false) }
     var cityDraft by remember(vm.account){mutableStateOf(vm.weatherCity)}
     LaunchedEffect(vm.weatherCity){cityDraft=vm.weatherCity}
     val sectionColor=MaterialTheme.colorScheme.onSurfaceVariant
@@ -2738,6 +2749,7 @@ private fun MoreScreen(vm:MusicViewModel,player:NativePlayer) {
         HorizontalDivider(modifier=Modifier.padding(horizontal=14.dp),
             color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.45f))
     }
+    if(equalizerOpen)EqualizerDialog(onClose={equalizerOpen=false})
     val qualityLabel=when(vm.quality){
         "original"->"Original / Lossless"
         "saver"->"Data saver · 128 kbps"
@@ -2795,6 +2807,8 @@ private fun MoreScreen(vm:MusicViewModel,player:NativePlayer) {
                     Icon(Icons.Rounded.UnfoldMore,contentDescription="Choose streaming quality",
                         modifier=Modifier.size(18.dp),tint=sectionColor)
                 }
+                divider()
+                AccountLinkRow("Equalizer",Icons.Rounded.Tune,JobbiViolet,onClick={equalizerOpen=true})
                 divider()
                 Text("Changing quality applies to the next streamed track.",
                     fontSize=12.sp,color=sectionColor,
@@ -2908,4 +2922,49 @@ private fun MoreScreen(vm:MusicViewModel,player:NativePlayer) {
         }},
         confirmButton={TextButton(onClick={qualityPicker=false}){Text("Cancel")}}
     )
+}
+
+
+@Composable
+private fun EqualizerDialog(onClose:()->Unit){
+    val context=LocalContext.current
+    val prefs=remember{EqualizerConfig.prefs(context)}
+    var config by remember{mutableStateOf(EqualizerConfig.read(prefs))}
+    var status by remember{mutableStateOf(prefs.getString("status",null))}
+    var presetsOpen by remember{mutableStateOf(false)}
+    DisposableEffect(prefs){
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,key->
+            if(key=="status")status=prefs.getString("status",null)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose{prefs.unregisterOnSharedPreferenceChangeListener(listener)}
+    }
+    fun update(value:EqualizerConfig){config=value;EqualizerConfig.write(prefs,value)}
+    AlertDialog(onDismissRequest=onClose,title={Text("Equalizer")},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text("Enabled",modifier=Modifier.weight(1f))
+                Switch(checked=config.enabled,onCheckedChange={update(config.copy(enabled=it))})
+            }
+            Box {
+                OutlinedButton(onClick={presetsOpen=true}){Text(config.preset+"  ▾")}
+                DropdownMenu(expanded=presetsOpen,onDismissRequest={presetsOpen=false}){
+                    EqualizerPresets.modes.keys.forEach{name->
+                        DropdownMenuItem(text={Text(name)},onClick={update(config.preset(name));presetsOpen=false})
+                    }
+                }
+            }
+            EqualizerPresets.centers.forEachIndexed{index,hz->
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text(if(hz>=1000)"${hz/1000.0} kHz" else "$hz Hz",modifier=Modifier.width(68.dp))
+                    Slider(value=config.gains[index].toFloat(),onValueChange={update(config.atBand(index,it.roundToInt()))},
+                        valueRange=-12f..12f,steps=23,modifier=Modifier.weight(1f))
+                    Text("${if(config.gains[index]>0)"+" else ""}${config.gains[index]} dB",modifier=Modifier.width(48.dp))
+                }
+            }
+            Text("Adjusts audio on this device. Automatic headroom reduces clipping.",style=MaterialTheme.typography.bodySmall)
+            status?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+        }
+    },confirmButton={TextButton(onClick=onClose){Text("Done")}},
+        dismissButton={TextButton(onClick={update(config.preset("Flat"))}){Text("Reset")}})
 }

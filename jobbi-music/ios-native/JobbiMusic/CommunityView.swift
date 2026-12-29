@@ -239,6 +239,7 @@ struct SocialPlaylistView: View {
     @State private var detail: SocialPlaylistDetail?
     @State private var error: String?
     @State private var showingInvite = false
+    @State private var trackSearch = ""
 
     private var ownPlaylist: Bool {
         detail?.playlist.owner?.lowercased() == api.user?.username.lowercased()
@@ -295,11 +296,14 @@ struct SocialPlaylistView: View {
                 }
                 Section("Tracks") {
                     Group {
-                    let tracks = (detail.tracks ?? []).map(\.song)
-                    ForEach(Array(tracks.enumerated()), id: \.element.id) { index, song in
+                    TextField("Search this playlist",text:$trackSearch).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    let matching=(detail.tracks ?? []).filter{$0.song.matchesCollection(trackSearch)}
+                    let tracks=matching.map(\.song)
+                    if tracks.isEmpty && !trackSearch.isEmpty {Text("No songs match this search.").foregroundStyle(.secondary)}
+                    ForEach(Array(tracks.enumerated()), id: \.offset) { index, song in
                         HStack {
                             SongRow(song: song, queue: tracks, index: index)
-                            if detail.playlist.kind == "blend", let username = detail.tracks?[index].added_by { SocialAvatar(username: username, size: 28) }
+                            if detail.playlist.kind == "blend", let username = matching[index].added_by { SocialAvatar(username: username, size: 28) }
                         }
                     }
                     }.listRowBackground(Color.clear)

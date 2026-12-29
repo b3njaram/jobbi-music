@@ -1,3 +1,4 @@
+import {matchesCollectionSong} from './collection-search.js';
 import {useLanguage} from './i18n.jsx';
 import React,{useCallback,useEffect,useState} from 'react';
 import {Users,UserPlus,UserCheck,UserX,Search,Globe2,LockKeyhole,HeartHandshake,
@@ -40,6 +41,8 @@ export default function SocialSpace({api,user,currentTrack,deletedSongIds=new Se
   const [overview,setOverview]=useState(null),[tab,setTab]=useState('discover');
   const [profileName,setProfileName]=useState(''),[profile,setProfile]=useState(null),[profileDraft,setProfileDraft]=useState(null);
   const [currentId,setCurrentId]=useState(null),[playlist,setPlaylist]=useState(null);
+  const [trackSearch,setTrackSearch]=useState('');
+  useEffect(()=>setTrackSearch(''),[currentId]);
   const [query,setQuery]=useState(''),[people,setPeople]=useState([]),[searching,setSearching]=useState(false);
   const [libraryQ,setLibraryQ]=useState(''),[librarySongs,setLibrarySongs]=useState([]);
   const [createForm,setCreateForm]=useState(initialPlaylist),[importId,setImportId]=useState('');
@@ -202,6 +205,7 @@ export default function SocialSpace({api,user,currentTrack,deletedSongIds=new Se
   const own=(overview?.playlists||[]).filter(p=>p.owner===user.username.toLowerCase());
   const shared=(overview?.playlists||[]).filter(p=>p.owner!==user.username.toLowerCase());
   const tracks=(playlist?.tracks||[]).filter(t=>!deletedSongIds.has(t.track_id));
+  const visibleTracks=tracks.filter(track=>matchesCollectionSong(track,trackSearch));
   const eligibleFriends=friends.filter(p=>p.blend_opt_in);
   const owner=playlist?.playlist?.owner===user.username.toLowerCase();
   const canEdit=Boolean(owner||playlist?.playlist?.can_edit);
@@ -366,12 +370,13 @@ export default function SocialSpace({api,user,currentTrack,deletedSongIds=new Se
         <div className="social-link-actions"><button className="social-outline" onClick={copyPlaylistLink}><Share2 size={16}/> {trUi("Copy playlist link")}</button>{playlist.playlist.kind==='blend'&&<button className="social-outline" onClick={refreshBlend} disabled={busy}><RefreshCw size={16}/> {trUi("Refresh blend from current shared favorites")}</button>}</div>
         <div className="social-columns">
           <div className="social-card social-song-panel"><CardTitle icon={Music2} title={trUi("Tracks")} subtitle={trUi("Contributors are credited on each addition")}/>
-            {tracks.map((t,index)=><div className={'social-track'+(currentTrack?.id===t.track_id?' is-playing':'')} aria-current={currentTrack?.id===t.track_id?'true':undefined} key={t.id}>
-              <button className="social-track-play" aria-label={'Play '+t.title} onClick={()=>playTracks(tracks.map(s=>({...s,id:s.track_id})),index)}><Play size={16}/></button>
+            <label className="collection-song-search"><Search size={18}/><input aria-label={trUi("Search this playlist")} placeholder={trUi("Search this playlist")} value={trackSearch} onChange={e=>setTrackSearch(e.target.value)}/></label>
+            {visibleTracks.map((t,index)=><div className={'social-track'+(currentTrack?.id===t.track_id?' is-playing':'')} aria-current={currentTrack?.id===t.track_id?'true':undefined} key={t.id}>
+              <button className="social-track-play" aria-label={'Play '+t.title} onClick={()=>playTracks(visibleTracks.map(s=>({...s,id:s.track_id})),index)}><Play size={16}/></button>
               <div><strong>{t.title}</strong><small className="social-track-contributor">{t.artist||'Unknown artist'} · {t.added_by&&<>{avatar([mine,...friends].find(p=>p?.username===t.added_by)||{username:t.added_by,has_avatar:true},22)} @{t.added_by}</>}</small></div>
               {onSave&&<button className="social-icon" title={trUi("Save on Android for offline playback")} aria-label={'Download '+t.title} onClick={()=>onSave({...t,id:t.track_id})}><Upload size={16}/></button>}{onDeleteRecording&&<button type="button" className="social-icon" title={trUi('Delete recording permanently from shared NAS')} aria-label={trUi('Delete recording')+': '+t.title} onClick={()=>onDeleteRecording({...t,id:t.track_id})}><Trash2 size={15}/></button>}{canEdit&&playlist.playlist.kind!=='blend'&&<button className="social-icon" disabled={busy} aria-label={'Remove '+t.title} onClick={()=>deleteTrack(t.id)}><Trash2 size={16}/></button>}
             </div>)}
-            {tracks.length===0&&<p className="social-empty">{trUi("No songs yet.")}</p>}
+            {visibleTracks.length===0&&<p className="social-empty">{trUi(trackSearch.trim()?"No songs match this search.":"No songs yet.")}</p>}
             {canEdit&&playlist.playlist.kind!=='blend'&&<div className="social-addsong"><form className="social-inline" onSubmit={e=>{e.preventDefault();findTracks()}}>
               <input aria-label={trUi("Find songs to add")} placeholder={trUi("Search your library to add…")} value={libraryQ} onChange={e=>setLibraryQ(e.target.value)} maxLength={100}/>
               <button type="submit" className="social-outline" disabled={busy}><Search size={17}/></button></form>

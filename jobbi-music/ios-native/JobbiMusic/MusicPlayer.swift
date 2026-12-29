@@ -18,6 +18,40 @@ final class MusicPlayer: ObservableObject {
     @Published var repeatOne = false
     @Published private(set) var sleepUntil: Date?
     @Published var error: String?
+    @Published private(set) var equalizer = MusicEqualizer.load()
+    @Published private(set) var equalizerStatus: String?
+    private var equalizerTask: Task<Void,Never>?
+    private var expectedDuration: Double = 0
+    private var recoveryWantsPlay = true
+
+    func setEqualizer(_ value: MusicEqualizer) {
+        equalizer=value.normalized()
+        equalizer.save()
+        if let item=avPlayer.currentItem { applyEqualizer(to:item,debounce:true) }
+    }
+
+    private func applyEqualizer(to item: AVPlayerItem, debounce: Bool = false) {
+        equalizerTask?.cancel()
+        equalizerStatus=nil
+        guard equalizer.enabled else { item.audioMix=nil; return }
+        let gains=equalizer.gains.map { NSNumber(value:$0) }
+        equalizerTask=Task { @MainActor [weak self,weak item] in
+            if debounce { try? await Task.sleep(for:.milliseconds(160)) }
+            guard !Task.isCancelled,let self,let item,self.avPlayer.currentItem===item else{return}
+            do {
+                let tracks=try await item.asset.loadTracks(withMediaType:.audio)
+                guard !Task.isCancelled,self.avPlayer.currentItem===item else{return}
+                guard let track=tracks.first, let mix=JobbiCreateEqualizerMix(track,gains) else {
+                    self.equalizerStatus="Equalizer unavailable for this audio source.";return
+                }
+                item.audioMix=mix
+            } catch {
+                if !Task.isCancelled,self.avPlayer.currentItem===item {
+                    self.equalizerStatus="Equalizer could not be attached to the current recording."
+                }
+            }
+        }
+    }
 
     private let avPlayer = AVPlayer()
     private var progressObserver: Any?
@@ -72,7 +106,7 @@ final class MusicPlayer: ObservableObject {
         let actual = decoded.isFinite && decoded > 0 ? decoded : 0
         let expected = max(stated, actual)
         guard expected > 0 else { return false }
-        return expected - position > max(7, min(18, expected * 0.04))
+        return expected - position > max(4, min(6, expected * 0.03))
     }
 
     static func isCurrentEndEvent(_ item: AVPlayerItem, current: AVPlayerItem?) -> Bool {
@@ -114,6 +148,16 @@ final class MusicPlayer: ObservableObject {
                 guard let endedItem = notification.object as? AVPlayerItem else { return }
                 Task { @MainActor [weak self] in self?.finished(item: endedItem) }
             }
+        audioObservers.append(NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime, object:nil,queue:.main) { [weak self] note in
+            guard let item=note.object as? AVPlayerItem else{return}
+            Task { @MainActor [weak self] in
+                guard let self,self.avPlayer.currentItem===item,!self.recoveringOriginal else{return}
+                if !self.isUsingOfflineAudio && !self.recoveryAttempted && self.elapsed>0 {
+                    self.resumeOriginalAfterEarlyEnd(at:self.elapsed)
+                } else { self.reportPlaybackIssue("Playback failed before the recording finished. Check the network or the original file.") }
+            }
+        })
         // Use the audio-session AirPlay route, not AVPlayer's external video
         // playback (which may hand a cookie-authenticated HTTP URL to the receiver).
         avPlayer.allowsExternalPlayback = false
@@ -224,6 +268,7 @@ final class MusicPlayer: ObservableObject {
         submittedListen = false
         elapsed = 0
         duration = song.durationSeconds
+        expectedDuration = duration
         error = nil
         playbackIssue = nil
         let asset: AVURLAsset
@@ -247,7 +292,9 @@ final class MusicPlayer: ObservableObject {
         }
         do {
             try activateAudioSession()
-            avPlayer.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+            let item=AVPlayerItem(asset:asset)
+            avPlayer.replaceCurrentItem(with:item)
+            applyEqualizer(to:item)
             avPlayer.play()
             playing = true
             refreshNowPlaying()
@@ -259,6 +306,7 @@ final class MusicPlayer: ObservableObject {
     }
 
     func pause() {
+        if recoveringOriginal { recoveryWantsPlay=false }
         accumulateTime()
         avPlayer.pause()
         playing = false
@@ -267,7 +315,8 @@ final class MusicPlayer: ObservableObject {
     }
 
     func resume() {
-        guard active != nil, !recoveringOriginal else { return }
+        guard active != nil else { return }
+        if recoveringOriginal { recoveryWantsPlay=true;return }
         do { try activateAudioSession() } catch { reportPlaybackIssue(error.localizedDescription); return }
         avPlayer.play()
         playing = true
@@ -386,9 +435,10 @@ final class MusicPlayer: ObservableObject {
         }
         accumulateTime()
         if recoveringOriginal { return } // Preserve the last real position until the seek verifies.
-        if time.seconds.isFinite { elapsed = max(0, time.seconds) }
+        if time.seconds.isFinite && (time.seconds>0 || elapsed<2) { elapsed = max(0, time.seconds) }
         let itemDuration = avPlayer.currentItem?.duration.seconds ?? 0
-        if itemDuration.isFinite && itemDuration > 0 { duration = itemDuration }
+        if itemDuration.isFinite && itemDuration > 0 { expectedDuration=max(expectedDuration,itemDuration) }
+        duration=max(active?.durationSeconds ?? 0,expectedDuration)
         submitIfQualified()
         refreshNowPlaying()
     }
@@ -400,11 +450,12 @@ final class MusicPlayer: ObservableObject {
               !recoveringOriginal else { return }
         accumulateTime()
         submitIfQualified()
-        let position = item.currentTime().seconds
+        let reported = item.currentTime().seconds
+        let position = max(elapsed, reported.isFinite ? reported : 0)
         if Self.endedTooEarly(at: position,
-                             catalog: active?.durationSeconds ?? 0,
+                             catalog: max(active?.durationSeconds ?? 0,expectedDuration),
                              decoded: item.duration.seconds) {
-            if !isUsingOfflineAudio && !isUsingOriginalAudio && !recoveryAttempted {
+            if !isUsingOfflineAudio && !recoveryAttempted {
                 resumeOriginalAfterEarlyEnd(at: position)
                 return
             }
@@ -422,12 +473,13 @@ final class MusicPlayer: ObservableObject {
     private func resumeOriginalAfterEarlyEnd(at position: Double) {
         guard let song = active, let api,
               let remote = api.url("/api/stream/" + JobbiAPI.encode(song.id) +
-                                   "?quality=original") else {
+                                   "?quality=original&recovery=" + String(Int(Date().timeIntervalSince1970))) else {
             reportPlaybackIssue("The stream ended early and original audio is unavailable.")
             return
         }
         recoveryAttempted = true
         recoveringOriginal = true
+        recoveryWantsPlay = playing
         let generation = playbackGeneration
         let cookies = HTTPCookieStorage.shared.cookies(for: remote) ?? []
         let asset = AVURLAsset(url: remote, options: [AVURLAssetHTTPCookiesKey: cookies])
@@ -435,6 +487,7 @@ final class MusicPlayer: ObservableObject {
         avPlayer.pause()
         playing = false
         avPlayer.replaceCurrentItem(with: replacement)
+        applyEqualizer(to:replacement)
         isUsingOriginalAudio = true
         refreshNowPlaying()
 
@@ -462,11 +515,11 @@ final class MusicPlayer: ObservableObject {
                         if completed && actualPosition.isFinite &&
                            abs(actualPosition - position) <= 2.5 {
                             self.elapsed = actualPosition
-                            self.duration = realDuration
+                            self.expectedDuration=max(self.expectedDuration,realDuration)
+                            self.duration = self.expectedDuration
                             self.error = nil
                             self.playbackIssue = nil
-                            self.avPlayer.play()
-                            self.playing = true
+                            if self.recoveryWantsPlay {self.avPlayer.play();self.playing = true}
                         } else {
                             self.reportPlaybackIssue(
                                 "The original recording could not seek to the missing part " +
@@ -554,6 +607,7 @@ final class MusicPlayer: ObservableObject {
         playbackIssue = nil
         queue = []
         currentIndex = 0
+        equalizerTask?.cancel();equalizerTask=nil
         avPlayer.replaceCurrentItem(with: nil)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }

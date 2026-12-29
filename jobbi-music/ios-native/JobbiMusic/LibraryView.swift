@@ -303,6 +303,7 @@ struct CollectionView: View {
     @State private var showingCollaboration = false
     @State private var rename = ""
     @State private var showRename = false
+    @State private var trackSearch = ""
 
     private var coverURL: String {
         "/api/artwork/" + kind.artPath + "/" + JobbiAPI.encode(id) + "?v=" + String(coverRevision)
@@ -429,8 +430,16 @@ struct CollectionView: View {
                 }
                 Section("Tracks") {
                     Group {
-                    ForEach(Array(detail.tracks.enumerated()), id: \.offset) { index, song in
-                        SongRow(song: song, queue: detail.tracks, index: index,
+                    if kind == .playlist {
+                        TextField("Search this playlist",text:$trackSearch)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    }
+                    let matching = detail.tracks.enumerated().filter{ $0.element.matchesCollection(trackSearch) }
+                    if matching.isEmpty && !trackSearch.isEmpty {Text("No songs match this search.").foregroundStyle(.secondary)}
+                    let visible = matching.map{$0.element}
+                    ForEach(Array(matching.enumerated()), id: \.offset) { visibleIndex, entry in
+                        let (index,song)=entry
+                        SongRow(song: song, queue: visible, index: visibleIndex,
                             showTrackNumber: kind == .album,
                             onRemoveFromPlaylist: kind == .playlist ? {
                                 removePlaylistEntry(at: index)
@@ -554,6 +563,7 @@ struct FavoritesView: View {
     @EnvironmentObject private var player: MusicPlayer
     @EnvironmentObject private var offline: OfflineLibrary
 
+    @State private var trackSearch = ""
     var body: some View {
         List {
             Group {
@@ -603,8 +613,11 @@ struct FavoritesView: View {
             }
             Section("Songs") {
                 Group {
-                ForEach(Array(library.favorites.enumerated()), id: \.offset) { index, song in
-                    SongRow(song: song, queue: library.favorites, index: index)
+                TextField("Search Favorite songs",text:$trackSearch).autocorrectionDisabled().textInputAutocapitalization(.never)
+                let filtered=library.favorites.filter{$0.matchesCollection(trackSearch)}
+                if filtered.isEmpty && !trackSearch.isEmpty {Text("No songs match this search.").foregroundStyle(.secondary)}
+                ForEach(Array(filtered.enumerated()), id: \.offset) { index, song in
+                    SongRow(song: song, queue: filtered, index: index)
                 }
                 }.listRowBackground(Color.clear)
             }.listRowBackground(Color.clear)

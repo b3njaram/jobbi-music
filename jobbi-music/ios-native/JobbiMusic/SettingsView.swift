@@ -49,6 +49,9 @@ struct SettingsView: View {
                     Text("High quality · 320 kbps").tag("balanced")
                     Text("Data saver · 128 kbps").tag("saver")
                 }
+                NavigationLink { MusicEqualizerView() } label: {
+                    Label("Equalizer", systemImage: "slider.horizontal.3")
+                }
                 Text("Changing quality applies to the next streamed track.")
                     .font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(Color.clear)

@@ -17,6 +17,9 @@ targets:
     platform: iOS
     sources:
       - path: JobbiMusic
+    dependencies:
+      - sdk: MediaToolbox.framework
+      - sdk: AudioToolbox.framework
     preBuildScripts:
       - name: Render native Jobbi Music icon
         script: |
@@ -50,8 +53,9 @@ targets:
         # automatic scene-manifest generation overwrites it with an empty map.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         GENERATE_INFOPLIST_FILE: YES
-        MARKETING_VERSION: "1.3.5"
-        CURRENT_PROJECT_VERSION: "12"
+        MARKETING_VERSION: "1.3.6"
+        CURRENT_PROJECT_VERSION: "13"
+        SWIFT_OBJC_BRIDGING_HEADER: JobbiMusic/JobbiEqualizer.h
   JobbiMusicTests:
     type: bundle.unit-test
     platform: iOS
