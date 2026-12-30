@@ -346,6 +346,7 @@ export const ES={
   "CONNECT THROUGH MUSIC": "CONECTA A TRAVÉS DE LA MÚSICA",
   "Music is better": "La música es mejor",
   "together.": "en compañía.",
+  "Find friends, build shared playlists and mix your favorites.": "Encuentra amigos, crea listas compartidas y mezcla favoritos.",
   "Find friends, build shared playlists and mix your favorites. Your private library stays yours.": "Encuentra amigos, crea listas compartidas y mezcla favoritos. Tu biblioteca privada sigue siendo tuya.",
   "Loading community…": "Cargando comunidad…",
   "Find music beyond your library. Signed-in listeners can directly import permitted audio with fair-use limits.": "Descubre música fuera de tu biblioteca. Los oyentes registrados pueden importar audio autorizado con límites de uso.",

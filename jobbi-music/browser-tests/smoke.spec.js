@@ -1302,6 +1302,25 @@ test('website shows JobbiSoft branding on login and desktop navigation',async({p
   if(!isMobile)await expect(page.locator('.sidebar .brand .jobbisoft-mark')).toBeVisible();
 });
 
+test('website removes redundant private labels and keeps the Community profile tab',async({page})=>{
+  await setupMocks(page);await mockSocial(page);
+  await page.goto('/');
+  await expect(page.locator('.login-head .private-tag')).toHaveCount(0);
+  await expect(page.getByText('Secure connection to your personal music library.',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Switch to Spanish'}).click();
+  await expect(page.getByText('TU ESPACIO MUSICAL PRIVADO',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Conexión segura a tu biblioteca musical personal.',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Cambiar a inglés'}).click();
+  await login(page,'listener');
+  await expect(page.locator('.topbar .server-dot, .topbar .connected')).toHaveCount(0);
+  await navigate(page,'Community');
+  await expect(page.getByText('Public jams',{exact:true})).toBeVisible();
+  await expect(page.locator('.social-intro .social-me')).toHaveCount(0);
+  await expect(page.locator('.social-intro p')).toHaveText('Find friends, build shared playlists and mix your favorites.');
+  await page.locator('.social-tabs').getByRole('button',{name:'My profile',exact:true}).click();
+  await expect(page.getByText('Visible playlists created')).toBeVisible();
+});
+
 test('website appearance preferences persist without altering playback controls',async({page,isMobile})=>{
   test.skip(isMobile,'desktop settings navigation fixture');
   await setupMocks(page);

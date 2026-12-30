@@ -36,7 +36,7 @@ function CardTitle({icon:Icon,title,subtitle,action}){
   return <div className="social-card-title"><span className="social-title-icon"><Icon size={19}/></span>
     <div><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div>{action&&<span className="social-card-action">{action}</span>}</div>;
 }
-export default function SocialSpace({api,user,currentTrack,deletedSongIds=new Set(),playTracks,onSave,onDeleteRecording,nativePlaylists=[],initialPlaylistId,onProfileUpdate=()=>{},onDiscoverMusic=()=>{}}){
+export default function SocialSpace({nativeAndroid=false,api,user,currentTrack,deletedSongIds=new Set(),playTracks,onSave,onDeleteRecording,nativePlaylists=[],initialPlaylistId,onProfileUpdate=()=>{},onDiscoverMusic=()=>{}}){
   const {trUi}=useLanguage();
   const [overview,setOverview]=useState(null),[tab,setTab]=useState('discover');
   const [profileName,setProfileName]=useState(''),[profile,setProfile]=useState(null),[profileDraft,setProfileDraft]=useState(null);
@@ -213,8 +213,8 @@ export default function SocialSpace({api,user,currentTrack,deletedSongIds=new Se
   return <section className="social-page">
     <div className="social-intro"><div><div className="eyebrow"><HeartHandshake size={15}/> {trUi("CONNECT THROUGH MUSIC")}</div>
       <h1>{trUi("Music is better")} <em>{trUi("together.")}</em></h1>
-      <p>{trUi("Find friends, build shared playlists and mix your favorites. Your private library stays yours.")}</p></div>
-      {mine&&<button className="social-me" onClick={()=>openProfile(user.username)}>{avatar(mine,46)}<span><strong>{mine.display_name}</strong><small>{trUi("My profile")}</small></span><ChevronRight size={17}/></button>}
+      <p>{trUi(nativeAndroid?"Find friends, build shared playlists and mix your favorites. Your private library stays yours.":"Find friends, build shared playlists and mix your favorites.")}</p></div>
+      {nativeAndroid&&mine&&<button className="social-me" onClick={()=>openProfile(user.username)}>{avatar(mine,46)}<span><strong>{mine.display_name}</strong><small>{trUi("My profile")}</small></span><ChevronRight size={17}/></button>}
     </div>
     <div className="social-tabs" role="navigation" aria-label={trUi("Community pages")}>
       {[['discover','Discover',Globe2],['friends','Friends',Users],['playlists','Playlists',ListMusic],['blends','Blends',Sparkles],['profile','My profile',UserRound]].map(([id,label,Icon])=>
